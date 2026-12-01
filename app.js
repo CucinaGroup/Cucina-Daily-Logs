@@ -2833,11 +2833,34 @@ async function renderInventory(view, type) {
         weekly_consumption: consI.value || null, reorder_note: reI.value || null, holiday_order: holI.value || null
       }, { onConflict: "product_id,site_id" });
 
-      // product cell
-      const prodCell = el("td", {}, el("div", { style: "display:flex;align-items:center;gap:8px" }, [
-        p.photo_url ? el("img", { src: p.photo_url, alt: p.name, style: "width:40px;height:40px;object-fit:cover;border-radius:4px" }) : el("span", {}),
-        el("strong", { textContent: p.name })
-      ]));
+      // product cell — admin can rename and add/replace the photo inline
+      let prodCell;
+      if (canAttr) {
+        const img = p.photo_url
+          ? el("img", { src: p.photo_url, alt: p.name, style: "width:40px;height:40px;object-fit:cover;border-radius:4px" })
+          : el("div", { style: "width:40px;height:40px;border:1px dashed #ccc;border-radius:4px" });
+        const nameI = el("input", { type: "text", value: p.name, style: "width:150px" });
+        nameI.onchange = () => { const v = nameI.value.trim(); if (v) { saveProd(p, { name: v }); p.name = v; } };
+        const photoIn = el("input", { type: "file", accept: "image/*", style: "display:none" });
+        const photoBtn = el("button", { className: "btn ghost small", textContent: p.photo_url ? "Change photo" : "Add photo" });
+        photoBtn.onclick = () => photoIn.click();
+        photoIn.onchange = async () => {
+          const f = photoIn.files && photoIn.files[0]; if (!f) return;
+          photoBtn.disabled = true; photoBtn.textContent = "Uploading…";
+          const path = type + "/" + Date.now() + "_" + f.name.replace(/[^a-zA-Z0-9._-]/g, "");
+          const { error: ue } = await sb.storage.from("inventory").upload(path, f);
+          if (ue) { photoBtn.disabled = false; photoBtn.textContent = "Upload failed — retry"; return; }
+          const url = sb.storage.from("inventory").getPublicUrl(path).data.publicUrl;
+          await saveProd(p, { photo_url: url });
+          loadInv();
+        };
+        prodCell = el("td", {}, el("div", { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap" }, [img, nameI, photoBtn, photoIn]));
+      } else {
+        prodCell = el("td", {}, el("div", { style: "display:flex;align-items:center;gap:8px" }, [
+          p.photo_url ? el("img", { src: p.photo_url, alt: p.name, style: "width:40px;height:40px;object-fit:cover;border-radius:4px" }) : el("span", {}),
+          el("strong", { textContent: p.name })
+        ]));
+      }
       // per-site: weekly consumption, reorder, holiday
       const consI = el("input", { type: "text", value: s.weekly_consumption || "", style: "width:120px" });
       const reI = invSel(cfg.reorder, s.reorder_note);
