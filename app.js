@@ -2660,7 +2660,8 @@ const INV = {
     stockUnits: ["box", "pieces"], orderUnits: ["case", "pieces"],
     reorder: ["only 10 pack left", "only 15 pack left", "only 5 pcs left"],
     holiday: ["Keep / as is", "add 1 box/piece", "add 2 boxes/pieces", "add 5 boxes/pieces"],
-    inclusionLabel: "Shelf inclusion", branded: ["Branded", "Unbranded"], movement: ["FAST", "SLOW"]
+    inclusionLabel: "Shelf inclusion", branded: ["Branded", "Unbranded"], movement: ["FAST", "SLOW"],
+    supplier: ["CPG", "SUPPLYDASH", "BNE"]
   }
 };
 function invSel(options, value, blank) {
@@ -2698,8 +2699,11 @@ async function renderInventory(view, type) {
     const pHol = invSel(cfg.holiday);
     g.append(fieldWrap("Brand", pBrand), fieldWrap("Product name", pName), fieldWrap("Photo", pPhoto),
       fieldWrap("Weekly consumption", pCons), fieldWrap("Know when to order", pReorder), fieldWrap(cfg.inclusionLabel, pIncl));
-    let pBranded = null, pMove = null;
-    if (type === "packaging") { pBranded = invSel(cfg.branded); pMove = invSel(cfg.movement); g.append(fieldWrap("Branded / Unbranded", pBranded), fieldWrap("Movement level", pMove)); }
+    let pBranded = null, pMove = null, pSupplier = null;
+    if (type === "packaging") {
+      pBranded = invSel(cfg.branded); pMove = invSel(cfg.movement); pSupplier = invSel(cfg.supplier);
+      g.append(fieldWrap("Branded / Unbranded", pBranded), fieldWrap("Movement level", pMove), fieldWrap("Supplier", pSupplier));
+    }
     g.append(fieldWrap("Holiday order", pHol));
     b.append(g);
     const amsg = el("span", { className: "msg" });
@@ -2721,7 +2725,8 @@ async function renderInventory(view, type) {
         type, brand: pBrand.value, name: pName.value.trim(), photo_url,
         weekly_consumption: pCons.value || null, reorder_note: pReorder.value || null,
         inclusion: pIncl.value || null, branded: pBranded ? pBranded.value || null : null,
-        movement: pMove ? pMove.value || null : null, holiday_order: pHol.value || null
+        movement: pMove ? pMove.value || null : null, supplier: pSupplier ? pSupplier.value || null : null,
+        holiday_order: pHol.value || null
       }]);
       addBtn.disabled = false;
       if (error) { amsg.textContent = error.message; amsg.className = "msg err"; return; }
@@ -2769,7 +2774,7 @@ async function renderInventory(view, type) {
     if (!prods || !prods.length) { tw.innerHTML = "<div class='empty'>No products for " + brand + (IS_ADMIN ? " yet — add one above." : ".") + "</div>"; return; }
 
     const cols = ["Product", "Weekly consumption", "Know when to order", cfg.inclusionLabel];
-    if (type === "packaging") cols.push("Branded", "Movement");
+    if (type === "packaging") cols.push("Branded", "Movement", "Supplier");
     cols.push("Holiday order", "Stocktake", "Orders");
     if (IS_ADMIN) cols.push("");
     const table = el("table");
@@ -2800,7 +2805,9 @@ async function renderInventory(view, type) {
         let brCell, mvCell;
         if (canAttr) { const sl = invSel(cfg.branded, p.branded); sl.onchange = () => saveProd(p, { branded: sl.value || null }); brCell = el("td", {}, sl); } else brCell = el("td", { textContent: p.branded || "" });
         if (canAttr) { const sl = invSel(cfg.movement, p.movement); sl.onchange = () => saveProd(p, { movement: sl.value || null }); mvCell = el("td", {}, sl); } else mvCell = el("td", { textContent: p.movement || "" });
-        cells.push(brCell, mvCell);
+        let supCell;
+        if (canAttr) { const sl = invSel(cfg.supplier, p.supplier); sl.onchange = () => saveProd(p, { supplier: sl.value || null }); supCell = el("td", {}, sl); } else supCell = el("td", { textContent: p.supplier || "" });
+        cells.push(brCell, mvCell, supCell);
       }
       // holiday (admin/managers)
       let holCell;
