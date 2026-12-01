@@ -188,6 +188,28 @@ const LOGS = {
       { key: "status", label: "Status", ...SEL("Pending","Returned"), default: "Pending" },
       { key: "return_date", label: "Return date", type: "date" }
     ]
+  },
+  manual_tyro: {
+    label: "Manual Tyro Records", table: "manual_tyro", editable: true,
+    fields: [
+      { key: "entry_date", label: "Date", type: "date", req: true },
+      { key: "entry_time", label: "Time", type: "time" },
+      { key: "site_id", label: "Site", type: "site", req: true },
+      { key: "recorded_by", label: "Recorded by", type: "employee" },
+      { key: "amount", label: "Amount $", type: "number", req: true },
+      { key: "reason", label: "Reason", type: "textarea" }
+    ]
+  },
+  refunds: {
+    label: "Refunds Records", table: "refunds", editable: true,
+    fields: [
+      { key: "entry_date", label: "Date", type: "date", req: true },
+      { key: "entry_time", label: "Time", type: "time" },
+      { key: "site_id", label: "Site", type: "site", req: true },
+      { key: "recorded_by", label: "Recorded by", type: "employee" },
+      { key: "amount", label: "Amount $", type: "number", req: true },
+      { key: "reason", label: "Reason", type: "textarea" }
+    ]
   }
 };
 const NUMERIC = new Set(["temp","weight","quantity","cost","amount","cook_temp","reheat_temp","hot_holding_temp","site_id"]);
@@ -288,7 +310,9 @@ async function boot() {
     { header: null, show: !IS_FINANCE, items: [{ id: "complaints", label: "Complaints / Suggestions Box" }] },
     { header: "Manager Portal", show: mgr || IS_FINANCE, items: [
       { id: "cash", label: "Daily Cash Sales Log" },
-      { id: "order", label: "Site Order" }
+      { id: "order", label: "Site Order" },
+      { id: "manual_tyro", label: "Manual Tyro Records" },
+      { id: "refunds", label: "Refunds Records" }
     ]},
     { header: "Admin", show: IS_ADMIN || IS_FINANCE, items: [
       { id: "catalogue", label: "Catalogue" }
@@ -1093,10 +1117,10 @@ async function renderOrderHistory(view) {
 // Each url can be an external link (Google Drive, Dropbox, your website) or a
 // file you add to the repo (e.g. "templates/flappys-leave-form.pdf").
 const LEAVE_TEMPLATES = [
- { label: "Leave Form — Flappy's Fried Chicken", url: "https://www.dropbox.com/scl/fi/20ufbv1s7100j4vhojdoh/LEAVE-FORM_TEMPLATE_FLAPPYS.pdf?rlkey=sqtphm4hl0u3to1pzwvc2f3i8&st=tmir5o2y&dl=0" },
-  { label: "Leave Form — Burger Point",           url: "https://www.dropbox.com/scl/fi/enp373sw7anbvijzs11ue/LEAVE-FORM_TEMPLATE_BURGER-POINT.pdf?rlkey=un8vvem3bvcsykxvlv10rmvqr&st=qkwphaqu&dl=0" },
-  { label: "Leave Form — Sir Manong",             url: "https://www.dropbox.com/scl/fi/yzup34u9tb6cuh37bmkag/LEAVE-FORM_TEMPLATE_SM.pdf?rlkey=v8gk61vh5td2ck4zdz16h3yvf&st=ji17y3wv&dl=0" },
-  { label: "Leave Form — Masa",                   url: "https://www.dropbox.com/scl/fi/414wa2id25vyjfw92ze0s/MASA-LEAVE-REQUEST-FORM.pdf?rlkey=tf8e48ln0l6f7h5yr4b9cxbfj&st=0k6uhhcj&dl=0" }
+  { label: "Company 1 — Flappy's Fried Chicken", url: "REPLACE_WITH_LINK" },
+  { label: "Company 2 — Burger Point",           url: "REPLACE_WITH_LINK" },
+  { label: "Company 3 — Sir Manong",             url: "REPLACE_WITH_LINK" },
+  { label: "Company 4 — Masa",                   url: "REPLACE_WITH_LINK" }
 ];
 
 async function renderLeave(view) {
