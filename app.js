@@ -207,6 +207,7 @@ const LOGS = {
       { key: "entry_time", label: "Time", type: "time" },
       { key: "site_id", label: "Site", type: "site", req: true },
       { key: "recorded_by", label: "Recorded by", type: "employee" },
+      { key: "method", label: "Type", ...SEL("Cash","Tyro"), req: true },
       { key: "amount", label: "Amount $", type: "number", req: true },
       { key: "reason", label: "Reason", type: "textarea" }
     ]
