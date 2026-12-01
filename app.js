@@ -2758,10 +2758,15 @@ async function renderInventory(view, type) {
   ctx.append(cb); view.append(ctx);
 
   const listCard = el("div", { className: "card" });
-  listCard.append(el("h2", { textContent: "Products & stock" }));
+  listCard.append(el("h2", { textContent: "Products — enter stocktake & order, then submit" }));
   const lb = el("div", { className: "body" });
   lb.append(el("div", { className: "tablewrap" }));
   listCard.append(lb); view.append(listCard);
+
+  const histCard = el("div", { className: "card" });
+  histCard.append(el("h2", { textContent: "Recent submissions" }));
+  histCard.append(el("div", { className: "body" }));
+  view.append(histCard);
 
   function curBrand() { return brandSel ? brandSel.value : (MY_SITE && MY_SITE.brand); }
   function curSite() { return siteSel ? siteSel.value : (MY_SITE && MY_SITE.id); }
@@ -2784,6 +2789,7 @@ async function renderInventory(view, type) {
     const table = el("table");
     table.append(el("thead", {}, el("tr", {}, cols.map(h => el("th", { textContent: h })))));
     const tb = el("tbody");
+    const entries = {};   // product_id -> input refs, submitted together at the bottom
     const saveProd = (p, patch) => sb.from("inventory_products").update(patch).eq("id", p.id);
     prods.forEach(p => {
       const s = stockMap[p.id] || {};
@@ -2821,71 +2827,83 @@ async function renderInventory(view, type) {
       }
       cells.push(el("td", {}, holI));
 
-      // per-site STOCKTAKE + ORDER — logged together as ONE entry (history kept)
+      // per-site STOCKTAKE + ORDER inputs — all rows submitted together below
       const stQ = el("input", { type: "number", step: "0.01", placeholder: "count", style: "width:64px" });
       const stU = invSel(cfg.stockUnits, s.stocktake_unit);
       const orQ = el("input", { type: "number", step: "0.01", placeholder: "qty", style: "width:64px" });
       const orU = invSel(cfg.orderUnits, s.orders_unit);
-      const logBtn = el("button", { className: "btn small", textContent: "Log" });
-      const histBtn = el("button", { className: "btn ghost small", textContent: "History" });
-      [stQ, stU, orQ, orU, logBtn].forEach(x => { x.disabled = !canStock; });
-      const stLine = s.stocktake != null ? (s.stocktake + " " + (s.stocktake_unit || "")) : "—";
-      const orLine = s.orders != null ? (s.orders + " " + (s.orders_unit || "")) : "—";
-      const whenLine = s.stocktake_at || s.orders_at;
-      const lastLbl = el("div", { className: "sub", style: "margin-top:4px",
-        textContent: (s.stocktake != null || s.orders != null) ? ("Last — stock: " + stLine + " · order: " + orLine + (whenLine ? " · " + fmtWhen(whenLine) : "")) : "Nothing logged yet" });
-      logBtn.onclick = async () => {
-        if (stQ.value === "" && orQ.value === "") { lastLbl.textContent = "Enter a stocktake and/or an order first."; return; }
-        logBtn.disabled = true; lastLbl.textContent = "Logging…";
-        const sQ = stQ.value === "" ? null : Number(stQ.value), sUn = stU.value || null;
-        const oQ = orQ.value === "" ? null : Number(orQ.value), oUn = orU.value || null;
-        const who = countBy.value || null, at = new Date().toISOString();
-        const { error: le } = await sb.from("inventory_logs").insert([{ product_id: p.id, site_id: Number(site_id), stocktake: sQ, stocktake_unit: sUn, orders: oQ, orders_unit: oUn, recorded_by: who }]);
-        if (le) { logBtn.disabled = false; lastLbl.textContent = le.message; return; }
-        const snap = { product_id: p.id, site_id: Number(site_id) };
-        if (sQ != null) { snap.stocktake = sQ; snap.stocktake_unit = sUn; snap.stocktake_at = at; }
-        if (oQ != null) { snap.orders = oQ; snap.orders_unit = oUn; snap.orders_at = at; }
-        await sb.from("inventory_stock").upsert(snap, { onConflict: "product_id,site_id" });
-        logBtn.disabled = false;
-        lastLbl.textContent = "Last — stock: " + (sQ != null ? sQ + " " + (sUn || "") : "—") + " · order: " + (oQ != null ? oQ + " " + (oUn || "") : "—") + " · just now" + (who ? " by " + who : "");
-        stQ.value = ""; orQ.value = "";
-        if (histOpen) { histBtn.click(); histBtn.click(); }   // close + reopen to refresh
-      };
-      let histOpen = false, histRow = null;
-      histBtn.onclick = async () => {
-        if (histOpen) { if (histRow) histRow.remove(); histRow = null; histOpen = false; return; }
-        histOpen = true;
-        const { data: hist } = await sb.from("inventory_logs").select("*").eq("product_id", p.id).eq("site_id", Number(site_id)).order("created_at", { ascending: false }).limit(30);
-        const panel = el("div", { style: "padding:4px 0" });
-        if (!hist || !hist.length) panel.append(el("div", { className: "sub", textContent: "Nothing logged yet." }));
-        else {
-          const ht = el("table", { style: "width:auto;font-size:13px" });
-          ht.append(el("thead", {}, el("tr", {}, ["When", "Stocktake", "Ordered", "Recorded by"].map(h => el("th", { textContent: h })))));
-          const htb = el("tbody");
-          hist.forEach(h => htb.append(el("tr", {}, [
-            el("td", { textContent: fmtWhen(h.created_at) }),
-            el("td", { textContent: h.stocktake != null ? (h.stocktake + " " + (h.stocktake_unit || "")) : "—" }),
-            el("td", { textContent: h.orders != null ? (h.orders + " " + (h.orders_unit || "")) : "—" }),
-            el("td", { textContent: h.recorded_by || "" })
-          ])));
-          ht.append(htb); panel.append(el("div", { style: "font-weight:600;margin-bottom:4px", textContent: "Stocktake & order log — " + p.name }), ht);
-        }
-        histRow = el("tr", {}, el("td", { colSpan: cols.length }, panel));
-        tr.after(histRow);
-      };
+      [stQ, stU, orQ, orU].forEach(x => { x.disabled = !canStock; });
+      entries[p.id] = { p, stQ, stU, orQ, orU };
       const stGroup = el("div", { style: "display:flex;gap:4px;align-items:center" }, [el("span", { className: "sub", textContent: "Stock" }), stQ, stU]);
       const orGroup = el("div", { style: "display:flex;gap:4px;align-items:center" }, [el("span", { className: "sub", textContent: "Order" }), orQ, orU]);
-      cells.push(el("td", {}, el("div", {}, [
-        el("div", { style: "display:flex;gap:12px;align-items:center;flex-wrap:wrap" }, [stGroup, orGroup, logBtn, histBtn]),
-        lastLbl
-      ])));
+      const cellKids = [el("div", { style: "display:flex;gap:12px;align-items:center;flex-wrap:wrap" }, [stGroup, orGroup])];
+      const lastBits = [];
+      if (s.stocktake != null) lastBits.push("stock " + s.stocktake + " " + (s.stocktake_unit || ""));
+      if (s.orders != null) lastBits.push("order " + s.orders + " " + (s.orders_unit || ""));
+      if (lastBits.length) cellKids.push(el("div", { className: "sub", style: "margin-top:4px", textContent: "Last: " + lastBits.join(" · ") + ((s.stocktake_at || s.orders_at) ? " · " + fmtWhen(s.stocktake_at || s.orders_at) : "") }));
+      cells.push(el("td", {}, el("div", {}, cellKids)));
       if (IS_ADMIN) cells.push(el("td", {}, el("button", { className: "btn ghost small", textContent: "Delete", onclick: async () => { if (!confirm("Delete " + p.name + "?")) return; await sb.from("inventory_products").delete().eq("id", p.id); loadInv(); } })));
-      const tr = el("tr", {}, cells);
-      tb.append(tr);
+      tb.append(el("tr", {}, cells));
     });
     table.append(tb); tw.innerHTML = "";
-    if (!site_id) tw.append(el("div", { className: "sub", style: "margin-bottom:8px", textContent: (IS_ADMIN || IS_FINANCE) ? "Select a site above to log Stocktake & Order." : "No site linked — Stocktake & Order logging is disabled." }));
+    if (!site_id) { tw.append(el("div", { className: "empty", textContent: (IS_ADMIN || IS_FINANCE) ? "Select a site above to log Stocktake & Order." : "No site linked — logging is disabled." })); tw.append(table); return; }
     tw.append(table);
+
+    // ---- one checkout-style submit for the whole list ----
+    const barMsg = el("span", { className: "msg" });
+    const submitBtn = el("button", { className: "btn", textContent: "Submit stocktake & orders" });
+    submitBtn.disabled = !canStock;
+    tw.append(el("div", { className: "order-total" }, [submitBtn, barMsg]));
+    submitBtn.onclick = async () => {
+      const filled = Object.values(entries).filter(e => e.stQ.value !== "" || e.orQ.value !== "");
+      if (!filled.length) { barMsg.textContent = "Enter a stocktake or order for at least one item."; barMsg.className = "msg err"; return; }
+      submitBtn.disabled = true; barMsg.textContent = "Submitting…"; barMsg.className = "msg";
+      const who = countBy.value || null, at = new Date().toISOString();
+      const batch_id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
+      const payload = filled.map(e => ({
+        product_id: e.p.id, site_id: Number(site_id), batch_id,
+        stocktake: e.stQ.value === "" ? null : Number(e.stQ.value), stocktake_unit: e.stU.value || null,
+        orders: e.orQ.value === "" ? null : Number(e.orQ.value), orders_unit: e.orU.value || null,
+        recorded_by: who
+      }));
+      const { error: le } = await sb.from("inventory_logs").insert(payload);
+      if (le) { submitBtn.disabled = false; barMsg.textContent = le.message; barMsg.className = "msg err"; return; }
+      await Promise.all(payload.map(r => {
+        const snap = { product_id: r.product_id, site_id: Number(site_id) };
+        if (r.stocktake != null) { snap.stocktake = r.stocktake; snap.stocktake_unit = r.stocktake_unit; snap.stocktake_at = at; }
+        if (r.orders != null) { snap.orders = r.orders; snap.orders_unit = r.orders_unit; snap.orders_at = at; }
+        return sb.from("inventory_stock").upsert(snap, { onConflict: "product_id,site_id" });
+      }));
+      barMsg.textContent = "Submitted ✓ (" + payload.length + " item" + (payload.length > 1 ? "s" : "") + ")"; barMsg.className = "msg ok";
+      loadInv(); loadHistory();
+    };
   }
-  loadInv();
+
+  async function loadHistory() {
+    const hb = histCard.querySelector(".body");
+    const site_id = curSite(), brand = curBrand();
+    hb.innerHTML = "";
+    if (!site_id) { hb.append(el("div", { className: "sub", textContent: "Select a site to see its submissions." })); return; }
+    const { data, error } = await sb.from("inventory_logs")
+      .select("*, inventory_products(name,type,brand)")
+      .eq("site_id", site_id).order("created_at", { ascending: false }).limit(300);
+    if (error) { hb.append(el("div", { className: "sub", textContent: error.message })); return; }
+    const rows = (data || []).filter(r => r.inventory_products && r.inventory_products.type === type && r.inventory_products.brand === brand);
+    if (!rows.length) { hb.append(el("div", { className: "sub", textContent: "No submissions logged yet." })); return; }
+    const groups = {};
+    rows.forEach(r => { const k = r.batch_id || r.created_at; (groups[k] = groups[k] || { when: r.created_at, who: r.recorded_by, items: [] }).items.push(r); });
+    Object.values(groups).sort((a, b) => new Date(b.when) - new Date(a.when)).slice(0, 20).forEach(g => {
+      hb.append(el("div", { style: "font-weight:600;margin:12px 0 4px", textContent: fmtWhen(g.when) + (g.who ? " · " + g.who : "") }));
+      const t = el("table", { style: "font-size:13px" });
+      t.append(el("thead", {}, el("tr", {}, ["Product", "Stocktake", "Ordered"].map(h => el("th", { textContent: h })))));
+      const tb2 = el("tbody");
+      g.items.forEach(r => tb2.append(el("tr", {}, [
+        el("td", { textContent: r.inventory_products.name }),
+        el("td", { textContent: r.stocktake != null ? (r.stocktake + " " + (r.stocktake_unit || "")) : "—" }),
+        el("td", { textContent: r.orders != null ? (r.orders + " " + (r.orders_unit || "")) : "—" })
+      ])));
+      t.append(tb2); hb.append(el("div", { className: "tablewrap" }, t));
+    });
+  }
+  loadInv(); loadHistory();
 }
