@@ -2757,11 +2757,41 @@ async function renderInventory(view, type) {
   }
   ctx.append(cb); view.append(ctx);
 
+  let entries = {};   // product_id -> input refs (rebuilt each load, submitted together)
   const listCard = el("div", { className: "card" });
   listCard.append(el("h2", { textContent: "Products — enter stocktake & order, then submit" }));
   const lb = el("div", { className: "body" });
   lb.append(el("div", { className: "tablewrap" }));
+  // persistent checkout bar — always on screen, never removed by a table redraw
+  const barMsg = el("span", { className: "msg" });
+  const submitBtn = el("button", { className: "btn", textContent: "Submit stocktake & orders" });
+  lb.append(el("div", { className: "order-total" }, [submitBtn, barMsg]));
   listCard.append(lb); view.append(listCard);
+  submitBtn.onclick = async () => {
+    const site_id = curSite();
+    if (!site_id) { barMsg.textContent = "Select a site first."; barMsg.className = "msg err"; return; }
+    const filled = Object.values(entries).filter(e => e.stQ.value !== "" || e.orQ.value !== "");
+    if (!filled.length) { barMsg.textContent = "Enter a stocktake or order for at least one item."; barMsg.className = "msg err"; return; }
+    submitBtn.disabled = true; barMsg.textContent = "Submitting…"; barMsg.className = "msg";
+    const who = countBy.value || null, at = new Date().toISOString();
+    const batch_id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
+    const payload = filled.map(e => ({
+      product_id: e.p.id, site_id: Number(site_id), batch_id,
+      stocktake: e.stQ.value === "" ? null : Number(e.stQ.value), stocktake_unit: e.stU.value || null,
+      orders: e.orQ.value === "" ? null : Number(e.orQ.value), orders_unit: e.orU.value || null,
+      recorded_by: who
+    }));
+    const { error: le } = await sb.from("inventory_logs").insert(payload);
+    if (le) { submitBtn.disabled = false; barMsg.textContent = le.message; barMsg.className = "msg err"; return; }
+    await Promise.all(payload.map(r => {
+      const snap = { product_id: r.product_id, site_id: Number(site_id) };
+      if (r.stocktake != null) { snap.stocktake = r.stocktake; snap.stocktake_unit = r.stocktake_unit; snap.stocktake_at = at; }
+      if (r.orders != null) { snap.orders = r.orders; snap.orders_unit = r.orders_unit; snap.orders_at = at; }
+      return sb.from("inventory_stock").upsert(snap, { onConflict: "product_id,site_id" });
+    }));
+    barMsg.textContent = "Submitted ✓ (" + payload.length + " item" + (payload.length > 1 ? "s" : "") + ")"; barMsg.className = "msg ok";
+    loadInv(); loadHistory();
+  };
 
   const histCard = el("div", { className: "card" });
   histCard.append(el("h2", { textContent: "Recent submissions" }));
@@ -2774,6 +2804,8 @@ async function renderInventory(view, type) {
   async function loadInv() {
     const tw = listCard.querySelector(".tablewrap");
     const brand = curBrand(), site_id = curSite();
+    entries = {};
+    submitBtn.disabled = true; barMsg.textContent = ""; barMsg.className = "msg";
     tw.innerHTML = "<div class='empty'>Loading…</div>";
     if (!brand) { tw.innerHTML = "<div class='empty'>No brand set for your site.</div>"; return; }
     const { data: prods, error } = await sb.from("inventory_products").select("*").eq("type", type).eq("brand", brand).order("name");
@@ -2789,7 +2821,6 @@ async function renderInventory(view, type) {
     const table = el("table");
     table.append(el("thead", {}, el("tr", {}, cols.map(h => el("th", { textContent: h })))));
     const tb = el("tbody");
-    const entries = {};   // product_id -> input refs, submitted together at the bottom
     const saveProd = (p, patch) => sb.from("inventory_products").update(patch).eq("id", p.id);
     prods.forEach(p => {
       const s = stockMap[p.id] || {};
@@ -2848,36 +2879,10 @@ async function renderInventory(view, type) {
     const canStock = !IS_FINANCE && !!site_id;
     table.append(tb); tw.innerHTML = "";
     tw.append(table);
-
-    // ---- one checkout-style submit for the whole list (always visible) ----
-    const barMsg = el("span", { className: "msg" });
-    const submitBtn = el("button", { className: "btn", textContent: "Submit stocktake & orders" });
     submitBtn.disabled = !canStock;
-    tw.append(el("div", { className: "order-total" }, [submitBtn, barMsg]));
-    if (!site_id) { barMsg.textContent = (IS_ADMIN || IS_FINANCE) ? "Select a site above and press Load first." : "No site linked — logging is disabled."; barMsg.className = "msg"; return; }
-    submitBtn.onclick = async () => {
-      const filled = Object.values(entries).filter(e => e.stQ.value !== "" || e.orQ.value !== "");
-      if (!filled.length) { barMsg.textContent = "Enter a stocktake or order for at least one item."; barMsg.className = "msg err"; return; }
-      submitBtn.disabled = true; barMsg.textContent = "Submitting…"; barMsg.className = "msg";
-      const who = countBy.value || null, at = new Date().toISOString();
-      const batch_id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
-      const payload = filled.map(e => ({
-        product_id: e.p.id, site_id: Number(site_id), batch_id,
-        stocktake: e.stQ.value === "" ? null : Number(e.stQ.value), stocktake_unit: e.stU.value || null,
-        orders: e.orQ.value === "" ? null : Number(e.orQ.value), orders_unit: e.orU.value || null,
-        recorded_by: who
-      }));
-      const { error: le } = await sb.from("inventory_logs").insert(payload);
-      if (le) { submitBtn.disabled = false; barMsg.textContent = le.message; barMsg.className = "msg err"; return; }
-      await Promise.all(payload.map(r => {
-        const snap = { product_id: r.product_id, site_id: Number(site_id) };
-        if (r.stocktake != null) { snap.stocktake = r.stocktake; snap.stocktake_unit = r.stocktake_unit; snap.stocktake_at = at; }
-        if (r.orders != null) { snap.orders = r.orders; snap.orders_unit = r.orders_unit; snap.orders_at = at; }
-        return sb.from("inventory_stock").upsert(snap, { onConflict: "product_id,site_id" });
-      }));
-      barMsg.textContent = "Submitted ✓ (" + payload.length + " item" + (payload.length > 1 ? "s" : "") + ")"; barMsg.className = "msg ok";
-      loadInv(); loadHistory();
-    };
+    if (!site_id) barMsg.textContent = (IS_ADMIN || IS_FINANCE) ? "Select a site above and press Load to enable submitting." : "No site linked — logging is disabled.";
+    else if (IS_FINANCE) barMsg.textContent = "Finance view is read-only.";
+    else barMsg.textContent = "";
   }
 
   async function loadHistory() {
