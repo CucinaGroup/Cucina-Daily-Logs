@@ -2657,7 +2657,7 @@ const INV = {
   packaging: {
     title: "Packaging",
     desc: "Each brand's packaging product list is set by Head Office. Your site records its own Stocktake and Orders for each product.",
-    stockUnits: ["box", "pieces"], orderUnits: ["case", "pieces"],
+    stockUnits: ["box", "pack", "piece"], orderUnits: ["box", "pack", "piece"],
     reorder: ["only 10 pack left", "only 15 pack left", "only 5 pcs left"],
     holiday: ["Keep / as is", "add 1 box/piece", "add 2 boxes/pieces", "add 5 boxes/pieces"],
     inclusionLabel: "Shelf inclusion", branded: ["Branded", "Unbranded"], movement: ["FAST", "SLOW"],
