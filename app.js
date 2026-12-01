@@ -2845,15 +2845,16 @@ async function renderInventory(view, type) {
       if (IS_ADMIN) cells.push(el("td", {}, el("button", { className: "btn ghost small", textContent: "Delete", onclick: async () => { if (!confirm("Delete " + p.name + "?")) return; await sb.from("inventory_products").delete().eq("id", p.id); loadInv(); } })));
       tb.append(el("tr", {}, cells));
     });
+    const canStock = !IS_FINANCE && !!site_id;
     table.append(tb); tw.innerHTML = "";
-    if (!site_id) { tw.append(el("div", { className: "empty", textContent: (IS_ADMIN || IS_FINANCE) ? "Select a site above to log Stocktake & Order." : "No site linked — logging is disabled." })); tw.append(table); return; }
     tw.append(table);
 
-    // ---- one checkout-style submit for the whole list ----
+    // ---- one checkout-style submit for the whole list (always visible) ----
     const barMsg = el("span", { className: "msg" });
     const submitBtn = el("button", { className: "btn", textContent: "Submit stocktake & orders" });
     submitBtn.disabled = !canStock;
     tw.append(el("div", { className: "order-total" }, [submitBtn, barMsg]));
+    if (!site_id) { barMsg.textContent = (IS_ADMIN || IS_FINANCE) ? "Select a site above and press Load first." : "No site linked — logging is disabled."; barMsg.className = "msg"; return; }
     submitBtn.onclick = async () => {
       const filled = Object.values(entries).filter(e => e.stQ.value !== "" || e.orQ.value !== "");
       if (!filled.length) { barMsg.textContent = "Enter a stocktake or order for at least one item."; barMsg.className = "msg err"; return; }
