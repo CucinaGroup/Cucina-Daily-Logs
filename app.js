@@ -2671,6 +2671,10 @@ function invSel(options, value, blank) {
   if (value != null) s.value = value;
   return s;
 }
+function fmtWhen(iso) {
+  try { const d = new Date(iso); return d.toLocaleDateString() + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+  catch (e) { return iso || ""; }
+}
 
 async function renderInventory(view, type) {
   view.innerHTML = "";
@@ -2693,19 +2697,16 @@ async function renderInventory(view, type) {
     const pBrand = invSel(COST_BRANDS, null, false);
     const pName = el("input", { type: "text" });
     const pPhoto = el("input", { type: "file", accept: "image/*" });
-    const pCons = el("input", { type: "text", placeholder: "e.g. 2 cases / week" });
-    const pReorder = invSel(cfg.reorder);
     const pIncl = invSel(["Yes", "No"]);
-    const pHol = invSel(cfg.holiday);
     g.append(fieldWrap("Brand", pBrand), fieldWrap("Product name", pName), fieldWrap("Photo", pPhoto),
-      fieldWrap("Weekly consumption", pCons), fieldWrap("Know when to order", pReorder), fieldWrap(cfg.inclusionLabel, pIncl));
+      fieldWrap(cfg.inclusionLabel, pIncl));
     let pBranded = null, pMove = null, pSupplier = null;
     if (type === "packaging") {
       pBranded = invSel(cfg.branded); pMove = invSel(cfg.movement); pSupplier = invSel(cfg.supplier);
       g.append(fieldWrap("Branded / Unbranded", pBranded), fieldWrap("Movement level", pMove), fieldWrap("Supplier", pSupplier));
     }
-    g.append(fieldWrap("Holiday order", pHol));
     b.append(g);
+    b.append(el("div", { className: "sub", textContent: "Weekly consumption, reorder point and holiday order are set per site in the table below." }));
     const amsg = el("span", { className: "msg" });
     const addBtn = el("button", { className: "btn", textContent: "Add product" });
     b.append(el("div", { className: "actions" }, [addBtn, amsg]));
@@ -2723,15 +2724,13 @@ async function renderInventory(view, type) {
       }
       const { error } = await sb.from("inventory_products").insert([{
         type, brand: pBrand.value, name: pName.value.trim(), photo_url,
-        weekly_consumption: pCons.value || null, reorder_note: pReorder.value || null,
         inclusion: pIncl.value || null, branded: pBranded ? pBranded.value || null : null,
-        movement: pMove ? pMove.value || null : null, supplier: pSupplier ? pSupplier.value || null : null,
-        holiday_order: pHol.value || null
+        movement: pMove ? pMove.value || null : null, supplier: pSupplier ? pSupplier.value || null : null
       }]);
       addBtn.disabled = false;
       if (error) { amsg.textContent = error.message; amsg.className = "msg err"; return; }
       amsg.textContent = "Added ✓"; amsg.className = "msg ok";
-      pName.value = ""; pCons.value = ""; pPhoto.value = "";
+      pName.value = ""; pPhoto.value = "";
       loadInv();
     };
   }
@@ -2740,16 +2739,21 @@ async function renderInventory(view, type) {
   const ctx = el("div", { className: "card" });
   const cb = el("div", { className: "body" });
   const cg = el("div", { className: "filters" });
+  // "Counting as" — who is logging the stocktake (recorded on each log entry)
+  const countBy = el("select"); countBy.append(el("option", { value: "", textContent: "— counting as —" }));
+  Array.from(new Set(EMPLOYEES.map(e => e.name))).sort((x, y) => x.localeCompare(y)).forEach(n => countBy.append(el("option", { value: n, textContent: n })));
   let brandSel = null, siteSel = null;
   if (IS_ADMIN || IS_FINANCE) {
     brandSel = invSel(COST_BRANDS, COST_BRANDS[0], false);
     siteSel = el("select"); siteSel.append(el("option", { value: "", textContent: "— select site to enter stock —" }));
     ALL_SITES.forEach(s => siteSel.append(el("option", { value: s.id, textContent: `${s.code} · ${s.name}` })));
-    cg.append(fieldWrap("Brand", brandSel), fieldWrap("Site", siteSel),
+    cg.append(fieldWrap("Brand", brandSel), fieldWrap("Site", siteSel), fieldWrap("Counting as", countBy),
       el("button", { className: "btn ghost", textContent: "Load", onclick: () => loadInv() }));
     cb.append(cg);
   } else {
     cb.append(el("div", { className: "sub", textContent: (MY_SITE ? ("Your site: " + MY_SITE.code + " · " + MY_SITE.name + "  (brand: " + (MY_SITE.brand || "—") + ")") : "No site is linked to your login.") }));
+    cg.append(fieldWrap("Counting as", countBy));
+    cb.append(cg);
   }
   ctx.append(cb); view.append(ctx);
 
@@ -2783,54 +2787,92 @@ async function renderInventory(view, type) {
     const saveProd = (p, patch) => sb.from("inventory_products").update(patch).eq("id", p.id);
     prods.forEach(p => {
       const s = stockMap[p.id] || {};
+      const canStock = !IS_FINANCE && !!site_id;    // stocktake + orders (site members)
+      const canDemand = canSet && !!site_id;        // consumption/reorder/holiday (admin+managers, per site)
+      // Continuously-editable per-site fields (saved on change). Stocktake is
+      // NOT here — each stocktake is logged as its own entry (see below).
+      const saveStock = () => sb.from("inventory_stock").upsert({
+        product_id: p.id, site_id: Number(site_id),
+        weekly_consumption: consI.value || null, reorder_note: reI.value || null, holiday_order: holI.value || null,
+        orders: orQ.value === "" ? null : Number(orQ.value), orders_unit: orU.value || null
+      }, { onConflict: "product_id,site_id" });
+
       // product cell
       const prodCell = el("td", {}, el("div", { style: "display:flex;align-items:center;gap:8px" }, [
         p.photo_url ? el("img", { src: p.photo_url, alt: p.name, style: "width:40px;height:40px;object-fit:cover;border-radius:4px" }) : el("span", {}),
         el("strong", { textContent: p.name })
       ]));
-      // consumption
-      let consCell;
-      if (canSet) { const i = el("input", { type: "text", value: p.weekly_consumption || "", style: "width:120px" }); i.onchange = () => saveProd(p, { weekly_consumption: i.value || null }); consCell = el("td", {}, i); }
-      else consCell = el("td", { textContent: p.weekly_consumption || "" });
-      // reorder
-      let reCell;
-      if (canSet) { const sl = invSel(cfg.reorder, p.reorder_note); sl.onchange = () => saveProd(p, { reorder_note: sl.value || null }); reCell = el("td", {}, sl); }
-      else reCell = el("td", { textContent: p.reorder_note || "" });
-      // inclusion (admin attr)
+      // per-site: weekly consumption, reorder, holiday
+      const consI = el("input", { type: "text", value: s.weekly_consumption || "", style: "width:120px" });
+      const reI = invSel(cfg.reorder, s.reorder_note);
+      const holI = invSel(cfg.holiday, s.holiday_order);
+      [consI, reI, holI].forEach(x => { x.disabled = !canDemand; x.onchange = saveStock; });
+      // product-level attribute: inclusion (admin)
       let inclCell;
       if (canAttr) { const sl = invSel(["Yes", "No"], p.inclusion); sl.onchange = () => saveProd(p, { inclusion: sl.value || null }); inclCell = el("td", {}, sl); }
       else inclCell = el("td", { textContent: p.inclusion || "" });
-      const cells = [prodCell, consCell, reCell, inclCell];
+
+      const cells = [prodCell, el("td", {}, consI), el("td", {}, reI), inclCell];
       if (type === "packaging") {
-        let brCell, mvCell;
+        let brCell, mvCell, supCell;
         if (canAttr) { const sl = invSel(cfg.branded, p.branded); sl.onchange = () => saveProd(p, { branded: sl.value || null }); brCell = el("td", {}, sl); } else brCell = el("td", { textContent: p.branded || "" });
         if (canAttr) { const sl = invSel(cfg.movement, p.movement); sl.onchange = () => saveProd(p, { movement: sl.value || null }); mvCell = el("td", {}, sl); } else mvCell = el("td", { textContent: p.movement || "" });
-        let supCell;
         if (canAttr) { const sl = invSel(cfg.supplier, p.supplier); sl.onchange = () => saveProd(p, { supplier: sl.value || null }); supCell = el("td", {}, sl); } else supCell = el("td", { textContent: p.supplier || "" });
         cells.push(brCell, mvCell, supCell);
       }
-      // holiday (admin/managers)
-      let holCell;
-      if (canSet) { const sl = invSel(cfg.holiday, p.holiday_order); sl.onchange = () => saveProd(p, { holiday_order: sl.value || null }); holCell = el("td", {}, sl); }
-      else holCell = el("td", { textContent: p.holiday_order || "" });
-      cells.push(holCell);
+      cells.push(el("td", {}, holI));
 
-      // stock (site members / managers / admin) for the selected site
-      const canStock = !IS_FINANCE && !!site_id;
-      const saveStock = () => sb.from("inventory_stock").upsert({
-        product_id: p.id, site_id: Number(site_id),
-        stocktake: stQ.value === "" ? null : Number(stQ.value), stocktake_unit: stU.value || null,
-        orders: orQ.value === "" ? null : Number(orQ.value), orders_unit: orU.value || null
-      }, { onConflict: "product_id,site_id" });
-      const stQ = el("input", { type: "number", step: "0.01", value: s.stocktake != null ? s.stocktake : "", style: "width:70px" });
+      // per-site STOCKTAKE — each count is logged (history kept), not overwritten
+      const stQ = el("input", { type: "number", step: "0.01", placeholder: "count", style: "width:70px" });
       const stU = invSel(cfg.stockUnits, s.stocktake_unit);
+      const lastTxt = s.stocktake != null
+        ? ("Last: " + s.stocktake + " " + (s.stocktake_unit || "") + (s.stocktake_at ? " · " + fmtWhen(s.stocktake_at) : ""))
+        : "No count logged yet";
+      const lastLbl = el("div", { className: "sub", style: "margin-top:4px", textContent: lastTxt });
+      const logBtn = el("button", { className: "btn small", textContent: "Log" });
+      const histBtn = el("button", { className: "btn ghost small", textContent: "History" });
+      [stQ, stU, logBtn].forEach(x => { x.disabled = !canStock; });
+      logBtn.onclick = async () => {
+        if (stQ.value === "") { lastLbl.textContent = "Enter a count first."; return; }
+        logBtn.disabled = true; lastLbl.textContent = "Logging…";
+        const qty = Number(stQ.value), unit = stU.value || null, who = countBy.value || null, at = new Date().toISOString();
+        const { error: le } = await sb.from("inventory_stocktakes").insert([{ product_id: p.id, site_id: Number(site_id), qty, unit, counted_by: who }]);
+        if (le) { logBtn.disabled = false; lastLbl.textContent = le.message; return; }
+        await sb.from("inventory_stock").upsert({ product_id: p.id, site_id: Number(site_id), stocktake: qty, stocktake_unit: unit, stocktake_at: at }, { onConflict: "product_id,site_id" });
+        logBtn.disabled = false;
+        lastLbl.textContent = "Last: " + qty + " " + (unit || "") + " · just now" + (who ? " by " + who : "");
+        stQ.value = "";
+        if (histOpen) { histBtn.click(); histBtn.click(); }   // close + reopen to refresh
+      };
+      let histOpen = false, histRow = null;
+      histBtn.onclick = async () => {
+        if (histOpen) { if (histRow) histRow.remove(); histRow = null; histOpen = false; return; }
+        histOpen = true;
+        const { data: hist } = await sb.from("inventory_stocktakes").select("*").eq("product_id", p.id).eq("site_id", Number(site_id)).order("created_at", { ascending: false }).limit(30);
+        const panel = el("div", { style: "padding:4px 0" });
+        if (!hist || !hist.length) panel.append(el("div", { className: "sub", textContent: "No stocktake entries logged yet." }));
+        else {
+          const ht = el("table", { style: "width:auto;font-size:13px" });
+          ht.append(el("thead", {}, el("tr", {}, ["When", "Count", "Counted by"].map(h => el("th", { textContent: h })))));
+          const htb = el("tbody");
+          hist.forEach(h => htb.append(el("tr", {}, [
+            el("td", { textContent: fmtWhen(h.created_at) }),
+            el("td", { textContent: (h.qty != null ? h.qty : "") + " " + (h.unit || "") }),
+            el("td", { textContent: h.counted_by || "" })
+          ])));
+          ht.append(htb); panel.append(el("div", { style: "font-weight:600;margin-bottom:4px", textContent: "Stocktake log — " + p.name }), ht);
+        }
+        histRow = el("tr", {}, el("td", { colSpan: cols.length }, panel));
+        tr.after(histRow);
+      };
+      cells.push(el("td", {}, el("div", {}, [ el("div", { style: "display:flex;gap:4px;align-items:center;flex-wrap:wrap" }, [stQ, stU, logBtn, histBtn]), lastLbl ])));
       const orQ = el("input", { type: "number", step: "0.01", value: s.orders != null ? s.orders : "", style: "width:70px" });
       const orU = invSel(cfg.orderUnits, s.orders_unit);
-      [stQ, stU, orQ, orU].forEach(x => { x.disabled = !canStock; x.onchange = saveStock; });
-      cells.push(el("td", {}, el("div", { style: "display:flex;gap:4px" }, [stQ, stU])));
+      [orQ, orU].forEach(x => { x.disabled = !canStock; x.onchange = saveStock; });
       cells.push(el("td", {}, el("div", { style: "display:flex;gap:4px" }, [orQ, orU])));
       if (IS_ADMIN) cells.push(el("td", {}, el("button", { className: "btn ghost small", textContent: "Delete", onclick: async () => { if (!confirm("Delete " + p.name + "?")) return; await sb.from("inventory_products").delete().eq("id", p.id); loadInv(); } })));
-      tb.append(el("tr", {}, cells));
+      const tr = el("tr", {}, cells);
+      tb.append(tr);
     });
     table.append(tb); tw.innerHTML = "";
     if (!site_id) tw.append(el("div", { className: "sub", style: "margin-bottom:8px", textContent: (IS_ADMIN || IS_FINANCE) ? "Select a site above to enter Stocktake / Orders." : "No site linked — Stocktake / Orders are disabled." }));
