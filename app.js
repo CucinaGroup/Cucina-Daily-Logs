@@ -222,6 +222,7 @@ let MULTI = false;       // more than one site visible
 let IS_ADMIN = false;    // all-site admin login
 let IS_MANAGER = false;  // leave-only manager login
 let IS_FINANCE = false;  // finance: view all, no data entry, full cash, no complaints
+let IS_VIEWER = false;   // viewer / auditor: sees every tab, can edit nothing
 let MGR_SITE = null;     // a manager's own site (they can only decide/delete this one)
 let ALL_SITES = [];      // full site list for the leave picker (via all_sites RPC)
 let EMPLOYEES = [];      // name roster for the Recorded-by dropdowns
@@ -272,15 +273,16 @@ async function boot() {
   try { const { data } = await sb.rpc("is_manager"); IS_MANAGER = !!data; } catch (e) { IS_MANAGER = false; }
   if (IS_MANAGER) { try { const { data } = await sb.rpc("manager_site_id"); MGR_SITE = data || null; } catch (e) { MGR_SITE = null; } }
   try { const { data } = await sb.rpc("is_finance"); IS_FINANCE = !!data; } catch (e) { IS_FINANCE = false; }
+  try { const { data } = await sb.rpc("is_viewer"); IS_VIEWER = !!data; } catch (e) { IS_VIEWER = false; }
   const nav = $("#tabs");
-  if (!SITES.length && !IS_ADMIN && !IS_MANAGER && !IS_FINANCE) {
+  if (!SITES.length && !IS_ADMIN && !IS_MANAGER && !IS_FINANCE && !IS_VIEWER) {
     nav.innerHTML = "";
     $("#view").innerHTML = "<div class='card'><div class='body'>This login isn't linked to a site yet. Ask your manager to assign it in Supabase (site_logins) before entering data.</div></div>";
     return;
   }
   MY_SITE = SITES[0] || null;
   MULTI = SITES.length > 1;
-  const tag = el("span", { textContent: IS_ADMIN ? "All sites (admin)" : IS_FINANCE ? "Finance (view + cash)" : (IS_MANAGER ? (MY_SITE ? "Site: " + MY_SITE.name + " (manager)" : "Manager") : (MY_SITE ? "Site: " + MY_SITE.name : "")) });
+  const tag = el("span", { textContent: IS_ADMIN ? "All sites (admin)" : IS_VIEWER ? "View only (all tabs)" : IS_FINANCE ? "Finance (view + cash)" : (IS_MANAGER ? (MY_SITE ? "Site: " + MY_SITE.name + " (manager)" : "Manager") : (MY_SITE ? "Site: " + MY_SITE.name : "")) });
   tag.style.fontWeight = "bold"; tag.style.color = "var(--bar-text)";
   $("#who").prepend(tag);
 
@@ -308,8 +310,8 @@ async function boot() {
       { id: "allergen", label: "Allergen Matrix" },
       { id: "fire", label: "Fire Inspection" }
     ]},
-    { header: null, show: !IS_FINANCE, items: [{ id: "complaints", label: "Complaints / Suggestions Box" }] },
-    { header: "Manager Portal", show: mgr || IS_FINANCE, items: [
+    { header: null, show: !IS_FINANCE || IS_VIEWER, items: [{ id: "complaints", label: "Complaints / Suggestions Box" }] },
+    { header: "Manager Portal", show: mgr || IS_FINANCE || IS_VIEWER, items: [
       { id: "cash", label: "Daily Cash Sales Log" },
       { id: "order", label: "Site Order" },
       { id: "manual_tyro", label: "Manual Tyro Records" },
@@ -322,10 +324,10 @@ async function boot() {
     { header: "Operations", show: true, items: [
       { id: "ops_checklist", label: "Daily Checklist" }
     ]},
-    { header: "Admin", show: IS_ADMIN || IS_FINANCE, items: [
+    { header: "Admin", show: IS_ADMIN || IS_FINANCE || IS_VIEWER, items: [
       { id: "catalogue", label: "Catalogue" }
     ]},
-    { header: "Finance", show: IS_ADMIN || IS_FINANCE, items: [
+    { header: "Finance", show: IS_ADMIN || IS_FINANCE || IS_VIEWER, items: [
       { id: "costing", label: "Food Costing" }
     ]}
   ];
@@ -344,6 +346,7 @@ async function boot() {
       nav.append(btn);
     });
   });
+  watchViewer();
   openTab(CURRENT);
 }
 async function loadSites() {
@@ -364,6 +367,32 @@ const mepTimeLabel = v => (MEP_TIMES.find(t => t.value === v) || {}).label || v 
 function statusClass(s) { s = s || "Submitted"; if (s === "Accepted" || s === "Purchased" || s === "Approved" || s === "Delivered") return "ok"; if (s === "Rejected") return "bad"; return "pending"; }
 function fieldWrap(label, input) {
   return el("div", { className: "field" }, [el("label", { textContent: label }), input]);
+}
+
+/* ===================== VIEWER (read-only) ENFORCEMENT ===================== */
+let _viewerT = null;
+function enforceViewerReadonly() {
+  if (!IS_VIEWER) return;
+  const root = document.getElementById("view");
+  if (!root) return;
+  // lock down anything that captures input (keep search + filter selects usable)
+  root.querySelectorAll("input").forEach(x => { if (x.type !== "search") x.disabled = true; });
+  root.querySelectorAll("textarea").forEach(x => { x.disabled = true; });
+  // neutralise write buttons; keep view/navigation/export buttons working
+  const SAFE = ["load", "export", "apply", "prev", "next", "this week", "download", "view", "history", "csv", "search", "refresh", "show", "open", "close"];
+  root.querySelectorAll("button").forEach(b => {
+    const t = (b.textContent || "").trim().toLowerCase();
+    if (SAFE.some(s => t.includes(s))) return;
+    b.disabled = true; b.style.opacity = "0.5"; b.style.cursor = "not-allowed";
+  });
+}
+function watchViewer() {
+  if (!IS_VIEWER) return;
+  const root = document.getElementById("view");
+  if (!root) return;
+  const mo = new MutationObserver(() => { clearTimeout(_viewerT); _viewerT = setTimeout(enforceViewerReadonly, 20); });
+  mo.observe(root, { childList: true, subtree: true });
+  enforceViewerReadonly();
 }
 
 /* ===================== TAB ROUTER ===================== */
@@ -992,7 +1021,7 @@ async function renderOrderHistory(view) {
   const b = el("div", { className: "body" });
   const filters = el("div", { className: "filters" });
   let siteSel = null;
-  if (IS_ADMIN || IS_FINANCE) {
+  if (IS_ADMIN || IS_FINANCE || IS_VIEWER) {
     siteSel = el("select");
     siteSel.append(el("option", { value: "", textContent: "All sites" }));
     SITES.forEach(s => siteSel.append(el("option", { value: s.id, textContent: `${s.code} · ${s.name}` })));
@@ -1128,7 +1157,7 @@ async function renderOrderHistory(view) {
 // Each url can be an external link (Google Drive, Dropbox, your website) or a
 // file you add to the repo (e.g. "templates/flappys-leave-form.pdf").
 const LEAVE_TEMPLATES = [
-{ label: "Leave Form — Flappy's Fried Chicken", url: "https://www.dropbox.com/scl/fi/20ufbv1s7100j4vhojdoh/LEAVE-FORM_TEMPLATE_FLAPPYS.pdf?rlkey=sqtphm4hl0u3to1pzwvc2f3i8&st=tmir5o2y&dl=0" },
+ { label: "Leave Form — Flappy's Fried Chicken", url: "https://www.dropbox.com/scl/fi/20ufbv1s7100j4vhojdoh/LEAVE-FORM_TEMPLATE_FLAPPYS.pdf?rlkey=sqtphm4hl0u3to1pzwvc2f3i8&st=tmir5o2y&dl=0" },
   { label: "Leave Form — Burger Point",           url: "https://www.dropbox.com/scl/fi/enp373sw7anbvijzs11ue/LEAVE-FORM_TEMPLATE_BURGER-POINT.pdf?rlkey=un8vvem3bvcsykxvlv10rmvqr&st=qkwphaqu&dl=0" },
   { label: "Leave Form — Sir Manong",             url: "https://www.dropbox.com/scl/fi/yzup34u9tb6cuh37bmkag/LEAVE-FORM_TEMPLATE_SM.pdf?rlkey=v8gk61vh5td2ck4zdz16h3yvf&st=ji17y3wv&dl=0" },
   { label: "Leave Form — Masa",                   url: "https://www.dropbox.com/scl/fi/414wa2id25vyjfw92ze0s/MASA-LEAVE-REQUEST-FORM.pdf?rlkey=tf8e48ln0l6f7h5yr4b9cxbfj&st=0k6uhhcj&dl=0" }
@@ -1655,7 +1684,7 @@ const CASH_NUM = new Set(["cash_on_hand","actual_cash_lightspeed","manual_tyro",
 
 async function renderCashSales(view) {
   view.innerHTML = "";
-  if (IS_ADMIN || IS_FINANCE) return renderCashAdmin(view);
+  if (IS_ADMIN || IS_FINANCE || IS_VIEWER) return renderCashAdmin(view);
   return renderCashManager(view);
 }
 
@@ -2332,7 +2361,7 @@ const COST_BRANDS = ["Flappy's Fried Chicken", "Burger Point", "Sir Manong", "Ma
 
 async function renderCosting(view) {
   view.innerHTML = "";
-  if (!IS_ADMIN && !IS_FINANCE) { view.append(el("div", { className: "card" }, el("div", { className: "body" }, el("div", { className: "empty", textContent: "Finance / Head Office only." })))); return; }
+  if (!IS_ADMIN && !IS_FINANCE && !IS_VIEWER) { view.append(el("div", { className: "card" }, el("div", { className: "body" }, el("div", { className: "empty", textContent: "Finance / Head Office only." })))); return; }
 
   // ================= INGREDIENT PRICE LIST (CSV) =================
   const ingCard = el("div", { className: "card" });
@@ -2564,7 +2593,7 @@ async function renderFireInspection(view) {
   const b = el("div", { className: "body" });
   const grid = el("div", { className: "formgrid" });
   let siteSel = null;
-  if (IS_ADMIN || IS_FINANCE) {
+  if (IS_ADMIN || IS_FINANCE || IS_VIEWER) {
     siteSel = el("select");
     siteSel.append(el("option", { value: "", textContent: "— site —" }));
     ALL_SITES.forEach(s => siteSel.append(el("option", { value: s.id, textContent: `${s.code} · ${s.name}` })));
@@ -2750,7 +2779,7 @@ async function renderInventory(view, type) {
   const countBy = el("select"); countBy.append(el("option", { value: "", textContent: "— recorded by —" }));
   Array.from(new Set(EMPLOYEES.map(e => e.name))).sort((x, y) => x.localeCompare(y)).forEach(n => countBy.append(el("option", { value: n, textContent: n })));
   let brandSel = null, siteSel = null;
-  if (IS_ADMIN || IS_FINANCE) {
+  if (IS_ADMIN || IS_FINANCE || IS_VIEWER) {
     brandSel = invSel(COST_BRANDS, COST_BRANDS[0], false);
     siteSel = el("select"); siteSel.append(el("option", { value: "", textContent: "— select site to enter stock —" }));
     ALL_SITES.forEach(s => siteSel.append(el("option", { value: s.id, textContent: `${s.code} · ${s.name}` })));
@@ -2846,7 +2875,7 @@ async function renderInventory(view, type) {
     const saveProd = (p, patch) => sb.from("inventory_products").update(patch).eq("id", p.id);
     const buildRow = (p) => {
       const s = stockMap[p.id] || {};
-      const canStock = !IS_FINANCE && !!site_id;    // stocktake + orders (site members)
+      const canStock = !IS_FINANCE && !IS_VIEWER && !!site_id;    // stocktake + orders (site members)
       const canDemand = canSet && !!site_id;        // consumption/reorder/holiday (admin+managers, per site)
       // Manager-only per-site demand settings (saved on change). Stocktake and
       // Orders are NOT here — each is logged as its own entry (see below).
@@ -2936,7 +2965,7 @@ async function renderInventory(view, type) {
     } else {
       prods.forEach(buildRow);
     }
-    const canStock = !IS_FINANCE && !!site_id;
+    const canStock = !IS_FINANCE && !IS_VIEWER && !!site_id;
     table.append(tb); tw.innerHTML = "";
     tw.append(table);
     submitBtn.disabled = !canStock;
@@ -3078,6 +3107,8 @@ async function renderOpsChecklist(view) {
   function curSite() { return siteSel.value; }
 
   // ---- weekly completion grid: which site filled the checklist on which day ----
+  // Management oversight — visible to admin and finance only.
+  if (IS_ADMIN || IS_FINANCE || IS_VIEWER) {
   const gridCard = el("div", { className: "card" });
   const gh = el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap" });
   gh.append(el("h2", { textContent: "Checklist completion (by day & site)" }));
@@ -3125,6 +3156,7 @@ async function renderOpsChecklist(view) {
     gb.append(el("div", { className: "sub", style: "margin-top:6px", textContent: "✓ completed · ✗ not filled in · · upcoming day" }));
   }
   loadGrid();
+  }   // end grid (admin/finance only)
 
   // ---- the checklist form (shown to everyone; editable only by admin) ----
   const lineRefs = [];
