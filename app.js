@@ -1128,10 +1128,10 @@ async function renderOrderHistory(view) {
 // Each url can be an external link (Google Drive, Dropbox, your website) or a
 // file you add to the repo (e.g. "templates/flappys-leave-form.pdf").
 const LEAVE_TEMPLATES = [
-  { label: "Company 1 — Flappy's Fried Chicken", url: "REPLACE_WITH_LINK" },
-  { label: "Company 2 — Burger Point",           url: "REPLACE_WITH_LINK" },
-  { label: "Company 3 — Sir Manong",             url: "REPLACE_WITH_LINK" },
-  { label: "Company 4 — Masa",                   url: "REPLACE_WITH_LINK" }
+{ label: "Leave Form — Flappy's Fried Chicken", url: "https://www.dropbox.com/scl/fi/20ufbv1s7100j4vhojdoh/LEAVE-FORM_TEMPLATE_FLAPPYS.pdf?rlkey=sqtphm4hl0u3to1pzwvc2f3i8&st=tmir5o2y&dl=0" },
+  { label: "Leave Form — Burger Point",           url: "https://www.dropbox.com/scl/fi/enp373sw7anbvijzs11ue/LEAVE-FORM_TEMPLATE_BURGER-POINT.pdf?rlkey=un8vvem3bvcsykxvlv10rmvqr&st=qkwphaqu&dl=0" },
+  { label: "Leave Form — Sir Manong",             url: "https://www.dropbox.com/scl/fi/yzup34u9tb6cuh37bmkag/LEAVE-FORM_TEMPLATE_SM.pdf?rlkey=v8gk61vh5td2ck4zdz16h3yvf&st=ji17y3wv&dl=0" },
+  { label: "Leave Form — Masa",                   url: "https://www.dropbox.com/scl/fi/414wa2id25vyjfw92ze0s/MASA-LEAVE-REQUEST-FORM.pdf?rlkey=tf8e48ln0l6f7h5yr4b9cxbfj&st=0k6uhhcj&dl=0" }
 ];
 
 async function renderLeave(view) {
@@ -3043,34 +3043,39 @@ const OPS_STATUS = ["Completed", "Incomplete", "Attention Needed"];
 async function renderOpsChecklist(view) {
   view.innerHTML = "";
   try { const { data } = await sb.rpc("all_sites"); ALL_SITES = data || []; } catch (e) { ALL_SITES = SITES.slice(); }
-  const canSubmit = !IS_FINANCE;
+  const canSubmit = IS_ADMIN;   // only admin (head office) completes the checklist; everyone else views
 
   const intro = el("div", { className: "card" });
   intro.append(el("h2", { textContent: "Daily Operations Checklist" }));
   const ib = el("div", { className: "body" });
-  ib.append(el("p", { style: "margin:0 0 8px;font-size:14px;line-height:1.5;color:#333", textContent: "Work through each item for your site, mark it Completed / Incomplete / Attention Needed, add a note where useful, and attach a photo as evidence where relevant. Press Submit at the bottom to record the checklist." }));
+  if (canSubmit) {
+    ib.append(el("p", { style: "margin:0 0 8px;font-size:14px;line-height:1.5;color:#333", textContent: "Choose a site, then work through each item, mark it Completed / Incomplete / Attention Needed, add a note where useful, and attach a photo as evidence where relevant. Press Submit at the bottom to record the checklist." }));
+  } else {
+    ib.append(el("p", { style: "margin:0 0 8px;font-size:14px;line-height:1.5;color:#333", textContent: "View the daily operations checklists completed by head office. Use the site filter to focus on one site. This record is view-only — only head office can complete or change it." }));
+  }
   ib.append(el("p", { style: "margin:0;font-size:13px;line-height:1.5;color:#b45309", textContent: "Note: submitted checklists are kept for 45 days and then removed automatically. Export to CSV if you need a longer record." }));
   intro.append(ib); view.append(intro);
 
-  // ---- context: date, recorded by, site ----
+  // ---- context: site (everyone), plus date + recorded-by for admin ----
   const ctx = el("div", { className: "card" });
   const cb = el("div", { className: "body" });
   const cg = el("div", { className: "filters" });
   const dateI = el("input", { type: "date", value: new Date().toISOString().slice(0, 10) });
   const byI = el("select"); byI.append(el("option", { value: "", textContent: "— recorded by —" }));
   Array.from(new Set(EMPLOYEES.map(e => e.name))).sort((x, y) => x.localeCompare(y)).forEach(n => byI.append(el("option", { value: n, textContent: n })));
-  let siteSel = null;
-  if (IS_ADMIN || IS_FINANCE) {
-    siteSel = el("select"); siteSel.append(el("option", { value: "", textContent: "— select site —" }));
-    ALL_SITES.forEach(s => siteSel.append(el("option", { value: s.id, textContent: `${s.code} · ${s.name}` })));
+  const siteSel = el("select");
+  siteSel.append(el("option", { value: "", textContent: canSubmit ? "— select site —" : "— all sites —" }));
+  ALL_SITES.forEach(s => siteSel.append(el("option", { value: s.id, textContent: `${s.code} · ${s.name}` })));
+  siteSel.onchange = () => loadHistory();
+  if (canSubmit) {
     cg.append(fieldWrap("Site", siteSel), fieldWrap("Date", dateI), fieldWrap("Recorded by", byI),
       el("button", { className: "btn ghost", textContent: "Load history", onclick: () => loadHistory() }));
   } else {
-    cg.append(fieldWrap("Date", dateI), fieldWrap("Recorded by", byI));
-    cb.append(el("div", { className: "sub", textContent: MY_SITE ? ("Your site: " + MY_SITE.code + " · " + MY_SITE.name) : "No site is linked to your login." }));
+    cg.append(fieldWrap("Site (filter)", siteSel),
+      el("button", { className: "btn ghost", textContent: "Load", onclick: () => loadHistory() }));
   }
   cb.append(cg); ctx.append(cb); view.append(ctx);
-  function curSite() { return siteSel ? siteSel.value : (MY_SITE && MY_SITE.id); }
+  function curSite() { return siteSel.value; }
 
   // ---- the checklist form ----
   const lineRefs = [];
