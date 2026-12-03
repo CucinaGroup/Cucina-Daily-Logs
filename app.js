@@ -319,6 +319,9 @@ async function boot() {
       { id: "drinks_inventory", label: "Drinks Inventory" },
       { id: "packaging_inventory", label: "Packaging" }
     ]},
+    { header: "Operations", show: true, items: [
+      { id: "ops_checklist", label: "Daily Checklist" }
+    ]},
     { header: "Admin", show: IS_ADMIN || IS_FINANCE, items: [
       { id: "catalogue", label: "Catalogue" }
     ]},
@@ -377,6 +380,7 @@ function openTab(id) {
   if (id === "costing") return renderCosting(view);
   if (id === "drinks_inventory") return renderInventory(view, "drinks");
   if (id === "packaging_inventory") return renderInventory(view, "packaging");
+  if (id === "ops_checklist") return renderOpsChecklist(view);
   if (id === "cash") return renderCashSales(view);
   if (id === "complaints") return renderComplaints(view);
   if (id === "employees") return renderEmployees(view);
@@ -2685,7 +2689,10 @@ async function renderInventory(view, type) {
 
   const intro = el("div", { className: "card" });
   intro.append(el("h2", { textContent: cfg.title }));
-  intro.append(el("div", { className: "body" }, el("p", { style: "margin:0;font-size:14px;line-height:1.5;color:#333", textContent: cfg.desc })));
+  const ib = el("div", { className: "body" });
+  ib.append(el("p", { style: "margin:0 0 8px;font-size:14px;line-height:1.5;color:#333", textContent: cfg.desc }));
+  ib.append(el("p", { style: "margin:0;font-size:14px;line-height:1.5;color:#333", textContent: "How to use: enter this week's stocktake count and any order quantity for each product, attach a screenshot showing the order was placed with the supplier, then press Submit. Make sure the screenshot matches the quantities you entered." }));
+  intro.append(ib);
   view.append(intro);
 
   // ---- admin: add product ----
@@ -2764,19 +2771,33 @@ async function renderInventory(view, type) {
   lb.append(el("div", { className: "tablewrap" }));
   // persistent checkout bar — always on screen, never removed by a table redraw
   const barMsg = el("span", { className: "msg" });
+  const proofIn = el("input", { type: "file", accept: "image/*,application/pdf" });
   const submitBtn = el("button", { className: "btn", textContent: "Submit stocktake & orders" });
-  lb.append(el("div", { className: "order-total" }, [submitBtn, barMsg]));
+  lb.append(el("div", { className: "order-total", style: "flex-wrap:wrap;gap:10px" }, [
+    el("div", { style: "display:flex;align-items:center;gap:6px" }, [el("span", { className: "sub", textContent: "Order screenshot:" }), proofIn]),
+    submitBtn, barMsg
+  ]));
   listCard.append(lb); view.append(listCard);
   submitBtn.onclick = async () => {
     const site_id = curSite();
     if (!site_id) { barMsg.textContent = "Select a site first."; barMsg.className = "msg err"; return; }
     const filled = Object.values(entries).filter(e => e.stQ.value !== "" || e.orQ.value !== "");
     if (!filled.length) { barMsg.textContent = "Enter a stocktake or order for at least one item."; barMsg.className = "msg err"; return; }
+    const hasOrder = filled.some(e => e.orQ.value !== "" && Number(e.orQ.value) > 0);
+    const proofFile = proofIn.files && proofIn.files[0];
+    if (hasOrder && !proofFile) { barMsg.textContent = "Attach a screenshot of the placed order before submitting."; barMsg.className = "msg err"; return; }
     submitBtn.disabled = true; barMsg.textContent = "Submitting…"; barMsg.className = "msg";
     const who = countBy.value || null, at = new Date().toISOString();
     const batch_id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
+    let proof_url = null;
+    if (proofFile) {
+      const pPath = "proof/" + site_id + "/" + Date.now() + "_" + proofFile.name.replace(/[^a-zA-Z0-9._-]/g, "");
+      const { error: pe } = await sb.storage.from("inventory").upload(pPath, proofFile);
+      if (pe) { submitBtn.disabled = false; barMsg.textContent = "Screenshot upload: " + pe.message; barMsg.className = "msg err"; return; }
+      proof_url = sb.storage.from("inventory").getPublicUrl(pPath).data.publicUrl;
+    }
     const payload = filled.map(e => ({
-      product_id: e.p.id, site_id: Number(site_id), batch_id,
+      product_id: e.p.id, site_id: Number(site_id), batch_id, proof_url,
       stocktake: e.stQ.value === "" ? null : Number(e.stQ.value), stocktake_unit: e.stU.value || null,
       orders: e.orQ.value === "" ? null : Number(e.orQ.value), orders_unit: e.orU.value || null,
       recorded_by: who
@@ -2790,6 +2811,7 @@ async function renderInventory(view, type) {
       return sb.from("inventory_stock").upsert(snap, { onConflict: "product_id,site_id" });
     }));
     barMsg.textContent = "Submitted ✓ (" + payload.length + " item" + (payload.length > 1 ? "s" : "") + ")"; barMsg.className = "msg ok";
+    proofIn.value = "";
     loadInv(); loadHistory();
   };
 
@@ -2822,7 +2844,7 @@ async function renderInventory(view, type) {
     table.append(el("thead", {}, el("tr", {}, cols.map(h => el("th", { textContent: h })))));
     const tb = el("tbody");
     const saveProd = (p, patch) => sb.from("inventory_products").update(patch).eq("id", p.id);
-    prods.forEach(p => {
+    const buildRow = (p) => {
       const s = stockMap[p.id] || {};
       const canStock = !IS_FINANCE && !!site_id;    // stocktake + orders (site members)
       const canDemand = canSet && !!site_id;        // consumption/reorder/holiday (admin+managers, per site)
@@ -2876,7 +2898,7 @@ async function renderInventory(view, type) {
         let brCell, mvCell, supCell;
         if (canAttr) { const sl = invSel(cfg.branded, p.branded); sl.onchange = () => saveProd(p, { branded: sl.value || null }); brCell = el("td", {}, sl); } else brCell = el("td", { textContent: p.branded || "" });
         if (canAttr) { const sl = invSel(cfg.movement, p.movement); sl.onchange = () => saveProd(p, { movement: sl.value || null }); mvCell = el("td", {}, sl); } else mvCell = el("td", { textContent: p.movement || "" });
-        if (canAttr) { const sl = invSel(cfg.supplier, p.supplier); sl.onchange = () => saveProd(p, { supplier: sl.value || null }); supCell = el("td", {}, sl); } else supCell = el("td", { textContent: p.supplier || "" });
+        if (canSet) { const sl = invSel(cfg.supplier, p.supplier); sl.onchange = () => saveProd(p, { supplier: sl.value || null }); supCell = el("td", {}, sl); } else supCell = el("td", { textContent: p.supplier || "" });
         cells.push(brCell, mvCell, supCell);
       }
       cells.push(el("td", {}, holI));
@@ -2898,7 +2920,22 @@ async function renderInventory(view, type) {
       cells.push(el("td", {}, el("div", {}, cellKids)));
       if (IS_ADMIN) cells.push(el("td", {}, el("button", { className: "btn ghost small", textContent: "Delete", onclick: async () => { if (!confirm("Delete " + p.name + "?")) return; await sb.from("inventory_products").delete().eq("id", p.id); loadInv(); } })));
       tb.append(el("tr", {}, cells));
-    });
+    };
+    const groupHeader = (label) => tb.append(el("tr", {}, el("td", { colSpan: cols.length, style: "background:#f3f4f6;font-weight:700;padding:6px 8px" }, label)));
+    if (type === "packaging") {
+      // group the list by supplier: all CPG together, then SUPPLYDASH, then BNE, then any without one
+      const order = (cfg.supplier || []).slice();
+      order.forEach(sup => {
+        const grp = prods.filter(p => p.supplier === sup);
+        if (!grp.length) return;
+        groupHeader(sup);
+        grp.forEach(buildRow);
+      });
+      const none = prods.filter(p => !order.includes(p.supplier));
+      if (none.length) { groupHeader("(No supplier set)"); none.forEach(buildRow); }
+    } else {
+      prods.forEach(buildRow);
+    }
     const canStock = !IS_FINANCE && !!site_id;
     table.append(tb); tw.innerHTML = "";
     tw.append(table);
@@ -2920,9 +2957,11 @@ async function renderInventory(view, type) {
     const rows = (data || []).filter(r => r.inventory_products && r.inventory_products.type === type && r.inventory_products.brand === brand);
     if (!rows.length) { hb.append(el("div", { className: "sub", textContent: "No submissions logged yet." })); return; }
     const groups = {};
-    rows.forEach(r => { const k = r.batch_id || r.created_at; (groups[k] = groups[k] || { when: r.created_at, who: r.recorded_by, items: [] }).items.push(r); });
+    rows.forEach(r => { const k = r.batch_id || r.created_at; const grp = (groups[k] = groups[k] || { when: r.created_at, who: r.recorded_by, proof: null, items: [] }); grp.items.push(r); if (r.proof_url && !grp.proof) grp.proof = r.proof_url; });
     Object.values(groups).sort((a, b) => new Date(b.when) - new Date(a.when)).slice(0, 20).forEach(g => {
-      hb.append(el("div", { style: "font-weight:600;margin:12px 0 4px", textContent: fmtWhen(g.when) + (g.who ? " · " + g.who : "") }));
+      const head = el("div", { style: "font-weight:600;margin:12px 0 4px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" }, [el("span", { textContent: fmtWhen(g.when) + (g.who ? " · " + g.who : "") })]);
+      if (g.proof) head.append(el("a", { href: g.proof, target: "_blank", className: "btn ghost small", textContent: "View order screenshot" }));
+      hb.append(head);
       const t = el("table", { style: "font-size:13px" });
       t.append(el("thead", {}, el("tr", {}, ["Product", "Stocktake", "Ordered"].map(h => el("th", { textContent: h })))));
       const tb2 = el("tbody");
@@ -2935,4 +2974,234 @@ async function renderInventory(view, type) {
     });
   }
   loadInv(); loadHistory();
+}
+
+/* ===================== OPERATIONS — DAILY CHECKLIST ===================== */
+const OPS_CHECKLIST = [
+  { title: "1. Compliance Check", items: [
+    "FSS certificate (note expiry)",
+    "Pest Control (date of most recent visit; frequency monthly/quarterly)",
+    "Exhaust Cleaning — filter (weekly), canopy (monthly), exhaust (quarterly)",
+    "Halal Certificate (note expiry)",
+    "Material Safety Data Sheet (all chemicals have MSDS)",
+    "SOPs for all equipment (fryers, mincer, vegetable cutter, etc.)",
+    "Probe Thermometer (working?)",
+    "Surface Thermometer (working?)",
+    "PPE (check stock expiry, replenish if needed)",
+    "First Aid Kit (band aids, stock expiry, replenish if needed)",
+    "Handwash Area (soap, sanitiser, paper towels; key on towel dispenser)",
+    "Fire Blanket (note expiry)",
+    "Fire Extinguisher (note expiry)",
+    "Exit Light (working & visible; all exits clear)",
+    "Waste Log",
+    "Temperature Log",
+    "Repair Log",
+    "Petty Cash Expenses"
+  ]},
+  { title: "2.1 Personal Hygiene", items: [
+    "Employees wash hands before handling food and after any contaminating activity",
+    "Staff wear clean clothing and required hair restraints",
+    "Sick employees restricted from working with food and food-contact surfaces"
+  ]},
+  { title: "2.2 Food Storage & Temperature Control", items: [
+    "Refrigerated foods stored at or below 4°C",
+    "Hot foods kept at or above 60°C until served",
+    "Cool room and dry goods shelves (check overstocking and proper storage)"
+  ]},
+  { title: "2.3 Cleaning & Sanitization", items: [
+    "Microfibre towels — food-contact surfaces, utensils, cutting boards cleaned & sanitised after each use",
+    "Cleaning/sanitising solutions at correct concentration and used as directed",
+    "Dishwashers & glass washers reach proper temperatures with correct detergents and sanitisers"
+  ]},
+  { title: "2.4 Food Preparation & Handling", items: [
+    "Prevent cross-contamination — separate equipment/utensils for raw and cooked foods",
+    "Use a food thermometer to reach required minimum internal temperatures",
+    "Follow first-in, first-out (FIFO) rule",
+    "Proper label (day dots)",
+    "Proper lids / cling-wrapped open storage",
+    "Taste test (consistency and quality)"
+  ]},
+  { title: "3.1 Front & Back of House Standards", items: [
+    "Store looks clean and inviting from outside (no bins or clutter visible)",
+    "Signage free from dirt, debris, litter, grime",
+    "Windows free from dirt, debris, litter, grime",
+    "Bins free from dirt, debris, litter, grime",
+    "Floor free from dirt, debris, litter, grime",
+    "Pass area free from dirt, debris, litter, grime",
+    "Chairs and seating areas safe, clean and fit for purpose",
+    "All sinks fit for purpose"
+  ]},
+  { title: "3.3 Staff Appearance (FOH: hoop earrings + wedding band; BOH: fixed earrings + wedding band)", items: [
+    "Front of House",
+    "Back of House (hairnet, cap)",
+    "Manager",
+    "Headchef"
+  ]}
+];
+const OPS_STATUS = ["Completed", "Incomplete", "Attention Needed"];
+
+async function renderOpsChecklist(view) {
+  view.innerHTML = "";
+  try { const { data } = await sb.rpc("all_sites"); ALL_SITES = data || []; } catch (e) { ALL_SITES = SITES.slice(); }
+  const canSubmit = !IS_FINANCE;
+
+  const intro = el("div", { className: "card" });
+  intro.append(el("h2", { textContent: "Daily Operations Checklist" }));
+  const ib = el("div", { className: "body" });
+  ib.append(el("p", { style: "margin:0 0 8px;font-size:14px;line-height:1.5;color:#333", textContent: "Work through each item for your site, mark it Completed / Incomplete / Attention Needed, add a note where useful, and attach a photo as evidence where relevant. Press Submit at the bottom to record the checklist." }));
+  ib.append(el("p", { style: "margin:0;font-size:13px;line-height:1.5;color:#b45309", textContent: "Note: submitted checklists are kept for 45 days and then removed automatically. Export to CSV if you need a longer record." }));
+  intro.append(ib); view.append(intro);
+
+  // ---- context: date, recorded by, site ----
+  const ctx = el("div", { className: "card" });
+  const cb = el("div", { className: "body" });
+  const cg = el("div", { className: "filters" });
+  const dateI = el("input", { type: "date", value: new Date().toISOString().slice(0, 10) });
+  const byI = el("select"); byI.append(el("option", { value: "", textContent: "— recorded by —" }));
+  Array.from(new Set(EMPLOYEES.map(e => e.name))).sort((x, y) => x.localeCompare(y)).forEach(n => byI.append(el("option", { value: n, textContent: n })));
+  let siteSel = null;
+  if (IS_ADMIN || IS_FINANCE) {
+    siteSel = el("select"); siteSel.append(el("option", { value: "", textContent: "— select site —" }));
+    ALL_SITES.forEach(s => siteSel.append(el("option", { value: s.id, textContent: `${s.code} · ${s.name}` })));
+    cg.append(fieldWrap("Site", siteSel), fieldWrap("Date", dateI), fieldWrap("Recorded by", byI),
+      el("button", { className: "btn ghost", textContent: "Load history", onclick: () => loadHistory() }));
+  } else {
+    cg.append(fieldWrap("Date", dateI), fieldWrap("Recorded by", byI));
+    cb.append(el("div", { className: "sub", textContent: MY_SITE ? ("Your site: " + MY_SITE.code + " · " + MY_SITE.name) : "No site is linked to your login." }));
+  }
+  cb.append(cg); ctx.append(cb); view.append(ctx);
+  function curSite() { return siteSel ? siteSel.value : (MY_SITE && MY_SITE.id); }
+
+  // ---- the checklist form ----
+  const lineRefs = [];
+  if (canSubmit) {
+    const fc = el("div", { className: "card" });
+    fc.append(el("h2", { textContent: "Today's checklist" }));
+    const fb = el("div", { className: "body" });
+    OPS_CHECKLIST.forEach(sec => {
+      fb.append(el("div", { className: "cat-group", style: "margin-top:12px;font-weight:700", textContent: sec.title }));
+      sec.items.forEach(item => {
+        const statusSel = invSel(OPS_STATUS);
+        const noteI = el("input", { type: "text", placeholder: "Note (optional)", style: "flex:1;min-width:140px" });
+        const photoIn = el("input", { type: "file", accept: "image/*" });
+        const preview = el("img", { title: "Click to enlarge", style: "display:none;width:48px;height:48px;object-fit:cover;border-radius:4px;cursor:pointer;border:1px solid #ddd" });
+        preview.onclick = () => { if (preview.src) window.open(preview.src, "_blank"); };
+        photoIn.onchange = () => {
+          const f = photoIn.files && photoIn.files[0];
+          if (f) { preview.src = URL.createObjectURL(f); preview.style.display = "inline-block"; }
+          else { preview.style.display = "none"; preview.removeAttribute("src"); }
+        };
+        lineRefs.push({ section: sec.title, item, statusSel, noteI, photoIn, preview });
+        const row = el("div", { style: "padding:8px 0;border-bottom:1px solid #eee" }, [
+          el("div", { style: "font-size:14px;margin-bottom:4px", textContent: item }),
+          el("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap" }, [statusSel, noteI, el("div", { style: "display:flex;gap:4px;align-items:center" }, [el("span", { className: "sub", textContent: "Photo:" }), photoIn, preview])])
+        ]);
+        fb.append(row);
+      });
+    });
+    const msg = el("span", { className: "msg" });
+    const submit = el("button", { className: "btn", textContent: "Submit checklist" });
+    fb.append(el("div", { className: "order-total", style: "margin-top:12px" }, [submit, msg]));
+    fc.append(fb); view.append(fc);
+    submit.onclick = async () => {
+      const site_id = curSite();
+      if (!site_id) { msg.textContent = "Select a site first."; msg.className = "msg err"; return; }
+      const done = lineRefs.filter(r => r.statusSel.value || r.noteI.value.trim() || (r.photoIn.files && r.photoIn.files[0]));
+      if (!done.length) { msg.textContent = "Mark at least one item before submitting."; msg.className = "msg err"; return; }
+      submit.disabled = true; msg.textContent = "Submitting…"; msg.className = "msg";
+      const { data: head, error: he } = await sb.from("ops_checklists").insert([{ site_id: Number(site_id), entry_date: dateI.value || null, recorded_by: byI.value || null }]).select().single();
+      if (he) { submit.disabled = false; msg.textContent = he.message; msg.className = "msg err"; return; }
+      const lines = [];
+      for (let i = 0; i < done.length; i++) {
+        const r = done[i]; let photo_url = null;
+        const f = r.photoIn.files && r.photoIn.files[0];
+        if (f) {
+          const path = "ops/" + site_id + "/" + head.id + "/" + i + "_" + f.name.replace(/[^a-zA-Z0-9._-]/g, "");
+          const { error: ue } = await sb.storage.from("ops").upload(path, f);
+          if (ue) { submit.disabled = false; msg.textContent = "Photo (" + r.item.slice(0, 30) + "…): " + ue.message; msg.className = "msg err"; return; }
+          photo_url = sb.storage.from("ops").getPublicUrl(path).data.publicUrl;
+        }
+        lines.push({ checklist_id: head.id, section: r.section, item: r.item, status: r.statusSel.value || null, note: r.noteI.value.trim() || null, photo_url });
+      }
+      const { error: le } = await sb.from("ops_checklist_lines").insert(lines);
+      submit.disabled = false;
+      if (le) { msg.textContent = le.message; msg.className = "msg err"; return; }
+      msg.textContent = "Submitted ✓ (" + lines.length + " items)"; msg.className = "msg ok";
+      lineRefs.forEach(r => { r.statusSel.value = ""; r.noteI.value = ""; r.photoIn.value = ""; r.preview.style.display = "none"; r.preview.removeAttribute("src"); });
+      loadHistory();
+    };
+  }
+
+  // ---- recent submissions + CSV ----
+  const histCard = el("div", { className: "card" });
+  const hh = el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap" }, [
+    el("h2", { textContent: "Recent checklists (last 45 days)" }),
+    el("button", { className: "btn dark", textContent: "Export CSV", onclick: () => opsCSV() })
+  ]);
+  histCard.append(hh);
+  histCard.append(el("div", { className: "body" }));
+  view.append(histCard);
+
+  // Delete checklists older than 45 days together with their evidence photos,
+  // so the storage bucket never accumulates orphaned images.
+  async function purgeOld() {
+    const cutoff = new Date(Date.now() - 45 * 86400000).toISOString();
+    try {
+      const { data: old } = await sb.from("ops_checklists").select("id, ops_checklist_lines(photo_url)").lt("created_at", cutoff);
+      if (!old || !old.length) return;
+      const paths = [];
+      old.forEach(h => (h.ops_checklist_lines || []).forEach(l => {
+        if (l.photo_url) { const m = l.photo_url.split("/public/ops/")[1]; if (m) paths.push(decodeURIComponent(m)); }
+      }));
+      if (paths.length) { try { await sb.storage.from("ops").remove(paths); } catch (e) {} }
+      await sb.from("ops_checklists").delete().lt("created_at", cutoff);   // cascades to lines
+    } catch (e) {}
+  }
+
+  let HIST = [];
+  async function loadHistory() {
+    const hb = histCard.querySelector(".body");
+    hb.innerHTML = "<div class='empty'>Loading…</div>";
+    await purgeOld();   // remove >45-day checklists AND their photos (RLS limits scope to own site / admin)
+    const site_id = curSite();
+    let q = sb.from("ops_checklists").select("*, ops_checklist_lines(*)").order("created_at", { ascending: false }).limit(60);
+    if (site_id) q = q.eq("site_id", Number(site_id));
+    const { data, error } = await q;
+    if (error) { hb.innerHTML = ""; hb.append(el("div", { className: "sub", textContent: error.message })); return; }
+    HIST = data || [];
+    hb.innerHTML = "";
+    if (!HIST.length) { hb.append(el("div", { className: "sub", textContent: site_id ? "No checklists submitted yet." : "Select a site and press Load history." })); return; }
+    HIST.forEach(h => {
+      const lines = (h.ops_checklist_lines || []);
+      const attn = lines.filter(l => l.status === "Attention Needed").length;
+      const header = el("div", { style: "font-weight:600;margin:12px 0 4px", textContent: (h.entry_date || (h.created_at || "").slice(0, 10)) + " · " + allSiteName(h.site_id) + (h.recorded_by ? " · " + h.recorded_by : "") + "  (" + lines.length + " items" + (attn ? ", " + attn + " need attention" : "") + ")" });
+      hb.append(header);
+      const t = el("table", { style: "font-size:13px" });
+      t.append(el("thead", {}, el("tr", {}, ["Section", "Item", "Status", "Note", "Photo"].map(x => el("th", { textContent: x })))));
+      const tb = el("tbody");
+      lines.forEach(l => {
+        const sc = l.status === "Completed" ? "ok" : l.status === "Attention Needed" ? "bad" : "pending";
+        tb.append(el("tr", {}, [
+          el("td", { textContent: l.section || "" }),
+          el("td", { textContent: l.item || "" }),
+          el("td", {}, l.status ? el("span", { className: "badge " + sc, textContent: l.status }) : el("span", { textContent: "—" })),
+          el("td", { textContent: l.note || "" }),
+          el("td", {}, l.photo_url ? el("a", { href: l.photo_url, target: "_blank", title: "Click to enlarge" }, el("img", { src: l.photo_url, style: "width:48px;height:48px;object-fit:cover;border-radius:4px;border:1px solid #ddd" })) : el("span", { textContent: "—" }))
+        ]));
+      });
+      t.append(tb); hb.append(el("div", { className: "tablewrap" }, t));
+    });
+  }
+  function opsCSV() {
+    if (!HIST.length) return;
+    const head = ["Date", "Site", "Recorded by", "Section", "Item", "Status", "Note", "Photo URL"];
+    const rows = [];
+    HIST.forEach(h => (h.ops_checklist_lines || []).forEach(l => rows.push([
+      h.entry_date || (h.created_at || "").slice(0, 10), allSiteName(h.site_id), h.recorded_by || "", l.section || "", l.item || "", l.status || "", l.note || "", l.photo_url || ""
+    ])));
+    const csv = [head, ...rows].map(a => a.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+    const a = el("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: "ops_checklist_" + new Date().toISOString().slice(0, 10) + ".csv" });
+    document.body.append(a); a.click(); a.remove();
+  }
+  loadHistory();
 }
