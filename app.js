@@ -3077,12 +3077,62 @@ async function renderOpsChecklist(view) {
   cb.append(cg); ctx.append(cb); view.append(ctx);
   function curSite() { return siteSel.value; }
 
-  // ---- the checklist form ----
+  // ---- weekly completion grid: which site filled the checklist on which day ----
+  const gridCard = el("div", { className: "card" });
+  const gh = el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap" });
+  gh.append(el("h2", { textContent: "Checklist completion (by day & site)" }));
+  let weekRef = new Date();
+  const weekLbl = el("span", { className: "sub", style: "min-width:160px;text-align:center" });
+  const prevBtn = el("button", { className: "btn ghost small", textContent: "‹ Prev week" });
+  const thisBtn = el("button", { className: "btn ghost small", textContent: "This week" });
+  const nextBtn = el("button", { className: "btn ghost small", textContent: "Next week ›" });
+  gh.append(el("div", { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap" }, [prevBtn, weekLbl, nextBtn, thisBtn]));
+  gridCard.append(gh);
+  gridCard.append(el("div", { className: "body" }));
+  view.append(gridCard);
+  prevBtn.onclick = () => { weekRef.setDate(weekRef.getDate() - 7); loadGrid(); };
+  nextBtn.onclick = () => { weekRef.setDate(weekRef.getDate() + 7); loadGrid(); };
+  thisBtn.onclick = () => { weekRef = new Date(); loadGrid(); };
+  function mondayOf(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); const dow = (x.getDay() + 6) % 7; x.setDate(x.getDate() - dow); return x; }
+  function ymd(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  async function loadGrid() {
+    const gb = gridCard.querySelector(".body");
+    gb.innerHTML = "<div class='empty'>Loading…</div>";
+    const start = mondayOf(weekRef);
+    const days = []; for (let i = 0; i < 7; i++) { const d = new Date(start); d.setDate(start.getDate() + i); days.push(d); }
+    weekLbl.textContent = days[0].toLocaleDateString() + " – " + days[6].toLocaleDateString();
+    const { data, error } = await sb.from("ops_checklists").select("site_id, entry_date, recorded_by").gte("entry_date", ymd(days[0])).lte("entry_date", ymd(days[6]));
+    if (error) { gb.innerHTML = ""; gb.append(el("div", { className: "sub", textContent: error.message })); return; }
+    const have = new Set((data || []).map(r => r.site_id + "|" + r.entry_date));
+    const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const t = el("table", { style: "font-size:13px" });
+    t.append(el("thead", {}, el("tr", {}, ["Site", ...days.map((d, i) => dayNames[i] + " " + (d.getMonth() + 1) + "/" + d.getDate())].map(h => el("th", { textContent: h, style: "text-align:center" })))));
+    const tb = el("tbody");
+    const sites = (ALL_SITES && ALL_SITES.length) ? ALL_SITES : SITES;
+    const today = ymd(new Date());
+    sites.forEach(s => {
+      const cells = [el("td", { textContent: `${s.code} · ${s.name}` })];
+      days.forEach(d => {
+        const key = s.id + "|" + ymd(d);
+        const done = have.has(key);
+        const future = ymd(d) > today;
+        cells.push(el("td", { style: "text-align:center;font-weight:700;" + (done ? "color:#16a34a" : future ? "color:#9ca3af" : "color:#dc2626"), textContent: done ? "✓" : future ? "·" : "✗" }));
+      });
+      tb.append(el("tr", {}, cells));
+    });
+    t.append(tb); gb.innerHTML = "";
+    gb.append(el("div", { className: "tablewrap" }, t));
+    gb.append(el("div", { className: "sub", style: "margin-top:6px", textContent: "✓ completed · ✗ not filled in · · upcoming day" }));
+  }
+  loadGrid();
+
+  // ---- the checklist form (shown to everyone; editable only by admin) ----
   const lineRefs = [];
-  if (canSubmit) {
+  {
     const fc = el("div", { className: "card" });
-    fc.append(el("h2", { textContent: "Today's checklist" }));
+    fc.append(el("h2", { textContent: canSubmit ? "Today's checklist" : "Checklist (view only)" }));
     const fb = el("div", { className: "body" });
+    if (!canSubmit) fb.append(el("div", { className: "sub", style: "margin-bottom:8px;color:#b45309", textContent: "View only — only head office (admin) can set Complete / Incomplete or upload photos." }));
     OPS_CHECKLIST.forEach(sec => {
       fb.append(el("div", { className: "cat-group", style: "margin-top:12px;font-weight:700", textContent: sec.title }));
       sec.items.forEach(item => {
@@ -3090,6 +3140,7 @@ async function renderOpsChecklist(view) {
         const noteI = el("input", { type: "text", placeholder: "Note (optional)", style: "flex:1;min-width:140px" });
         const photoIn = el("input", { type: "file", accept: "image/*" });
         const preview = el("img", { title: "Click to enlarge", style: "display:none;width:48px;height:48px;object-fit:cover;border-radius:4px;cursor:pointer;border:1px solid #ddd" });
+        if (!canSubmit) { statusSel.disabled = true; noteI.disabled = true; photoIn.disabled = true; }
         preview.onclick = () => { if (preview.src) window.open(preview.src, "_blank"); };
         photoIn.onchange = () => {
           const f = photoIn.files && photoIn.files[0];
@@ -3104,10 +3155,11 @@ async function renderOpsChecklist(view) {
         fb.append(row);
       });
     });
+    fc.append(fb); view.append(fc);
+    if (canSubmit) {
     const msg = el("span", { className: "msg" });
     const submit = el("button", { className: "btn", textContent: "Submit checklist" });
     fb.append(el("div", { className: "order-total", style: "margin-top:12px" }, [submit, msg]));
-    fc.append(fb); view.append(fc);
     submit.onclick = async () => {
       const site_id = curSite();
       if (!site_id) { msg.textContent = "Select a site first."; msg.className = "msg err"; return; }
@@ -3135,7 +3187,8 @@ async function renderOpsChecklist(view) {
       lineRefs.forEach(r => { r.statusSel.value = ""; r.noteI.value = ""; r.photoIn.value = ""; r.preview.style.display = "none"; r.preview.removeAttribute("src"); });
       loadHistory();
     };
-  }
+    }   // end if (canSubmit) — submit bar/handler
+  }     // end checklist form block
 
   // ---- recent submissions + CSV ----
   const histCard = el("div", { className: "card" });
