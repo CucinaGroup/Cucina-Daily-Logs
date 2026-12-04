@@ -325,8 +325,7 @@ async function boot() {
       { id: "ops_checklist", label: "Daily Checklist" }
     ]},
     { header: "Opening & Closing Procedures", show: true, items: [
-      { id: "opening_report", label: "Opening Report" },
-      { id: "closing_report", label: "Closing Report" }
+      { id: "open_close", label: "Opening & Closing Report" }
     ]},
     { header: "Admin", show: IS_ADMIN || IS_FINANCE || IS_VIEWER, items: [
       { id: "catalogue", label: "Catalogue" }
@@ -414,8 +413,7 @@ function openTab(id) {
   if (id === "drinks_inventory") return renderInventory(view, "drinks");
   if (id === "packaging_inventory") return renderInventory(view, "packaging");
   if (id === "ops_checklist") return renderOpsChecklist(view);
-  if (id === "opening_report") return renderOpenClose(view, "opening");
-  if (id === "closing_report") return renderOpenClose(view, "closing");
+  if (id === "open_close") return renderOpenClose(view);
   if (id === "cash") return renderCashSales(view);
   if (id === "complaints") return renderComplaints(view);
   if (id === "employees") return renderEmployees(view);
@@ -1163,11 +1161,11 @@ async function renderOrderHistory(view) {
 // Each url can be an external link (Google Drive, Dropbox, your website) or a
 // file you add to the repo (e.g. "templates/flappys-leave-form.pdf").
 const LEAVE_TEMPLATES = [
-  { label: "Leave Form — Flappy's Fried Chicken", url: "https://www.dropbox.com/scl/fi/20ufbv1s7100j4vhojdoh/LEAVE-FORM_TEMPLATE_FLAPPYS.pdf?rlkey=sqtphm4hl0u3to1pzwvc2f3i8&st=tmir5o2y&dl=0" },
+ { label: "Leave Form — Flappy's Fried Chicken", url: "https://www.dropbox.com/scl/fi/20ufbv1s7100j4vhojdoh/LEAVE-FORM_TEMPLATE_FLAPPYS.pdf?rlkey=sqtphm4hl0u3to1pzwvc2f3i8&st=tmir5o2y&dl=0" },
   { label: "Leave Form — Burger Point",           url: "https://www.dropbox.com/scl/fi/enp373sw7anbvijzs11ue/LEAVE-FORM_TEMPLATE_BURGER-POINT.pdf?rlkey=un8vvem3bvcsykxvlv10rmvqr&st=qkwphaqu&dl=0" },
   { label: "Leave Form — Sir Manong",             url: "https://www.dropbox.com/scl/fi/yzup34u9tb6cuh37bmkag/LEAVE-FORM_TEMPLATE_SM.pdf?rlkey=v8gk61vh5td2ck4zdz16h3yvf&st=ji17y3wv&dl=0" },
   { label: "Leave Form — Masa",                   url: "https://www.dropbox.com/scl/fi/414wa2id25vyjfw92ze0s/MASA-LEAVE-REQUEST-FORM.pdf?rlkey=tf8e48ln0l6f7h5yr4b9cxbfj&st=0k6uhhcj&dl=0" }
-
+ 
 ];
 
 async function renderLeave(view) {
@@ -3325,25 +3323,18 @@ const CLOSING_FIELDS = [
 ];
 const OC_RETAIN_MS = 168 * 3600 * 1000;   // attachments removed after 168 hours (7 days)
 
-async function renderOpenClose(view, type) {
+async function renderOpenClose(view) {
   view.innerHTML = "";
-  const isOpen = type === "opening";
-  const table = isOpen ? "opening_reports" : "closing_reports";
-  const title = isOpen ? "Opening Report" : "Closing Report";
   try { const { data } = await sb.rpc("all_sites"); ALL_SITES = data || []; } catch (e) { ALL_SITES = SITES.slice(); }
   const canPick = IS_ADMIN || IS_FINANCE || IS_VIEWER;
   const canSubmit = !IS_FINANCE && !IS_VIEWER;   // site / manager / admin enter; finance + viewer view only
 
   const intro = el("div", { className: "card" });
-  intro.append(el("h2", { textContent: title }));
-  const ib = el("div", { className: "body" });
-  ib.append(el("p", { style: "margin:0 0 8px;font-size:14px;line-height:1.5;color:#333", textContent: isOpen
-    ? "Complete the opening checks for your site, attach 4 photos, then submit."
-    : "Record the closing figures and any issues for your site, attach 4 photos, then submit." }));
-  ib.append(el("p", { className: "sub", style: "margin:0;color:#b45309", textContent: "Attached photos are removed automatically after 168 hours (7 days); the report itself is kept." }));
-  intro.append(ib); view.append(intro);
+  intro.append(el("h2", { textContent: "Opening & Closing Report" }));
+  intro.append(el("div", { className: "body" }, el("p", { style: "margin:0;font-size:14px;line-height:1.5;color:#333", textContent: "Opening checks and closing figures for your site, side by side — Opening at the start of the day, Closing at the end. Each requires 4 photos. Attached photos are removed automatically after 168 hours (7 days); the reports are kept." })));
+  view.append(intro);
 
-  // context
+  // shared context
   const ctx = el("div", { className: "card" }); const cb = el("div", { className: "body" }); const cg = el("div", { className: "filters" });
   const dateI = el("input", { type: "date", value: new Date().toISOString().slice(0, 10) });
   const byI = el("select"); byI.append(el("option", { value: "", textContent: "— recorded by —" }));
@@ -3352,8 +3343,8 @@ async function renderOpenClose(view, type) {
   if (canPick) {
     siteSel = el("select"); siteSel.append(el("option", { value: "", textContent: IS_ADMIN ? "— select site —" : "— all sites —" }));
     ALL_SITES.forEach(s => siteSel.append(el("option", { value: s.id, textContent: `${s.code} · ${s.name}` })));
-    siteSel.onchange = () => loadHistory();
-    cg.append(fieldWrap("Site", siteSel), fieldWrap("Date", dateI), fieldWrap("Recorded by", byI), el("button", { className: "btn ghost", textContent: "Load", onclick: () => loadHistory() }));
+    siteSel.onchange = () => panels.forEach(p => p.load());
+    cg.append(fieldWrap("Site", siteSel), fieldWrap("Date", dateI), fieldWrap("Recorded by", byI), el("button", { className: "btn ghost", textContent: "Load", onclick: () => panels.forEach(p => p.load()) }));
   } else {
     cg.append(fieldWrap("Date", dateI), fieldWrap("Recorded by", byI));
     cb.append(el("div", { className: "sub", textContent: MY_SITE ? ("Your site: " + MY_SITE.code + " · " + MY_SITE.name) : "No site is linked to your login." }));
@@ -3361,122 +3352,121 @@ async function renderOpenClose(view, type) {
   cb.append(cg); ctx.append(cb); view.append(ctx);
   function curSite() { return siteSel ? siteSel.value : (MY_SITE && MY_SITE.id); }
 
-  // form
-  const inputs = {}; const photoIns = [];
-  if (canSubmit) {
-    const fc = el("div", { className: "card" }); fc.append(el("h2", { textContent: "New " + title.toLowerCase() }));
-    const fb = el("div", { className: "body" });
-    if (isOpen) {
-      OPENING_ITEMS.forEach(([k, label]) => {
-        const cbx = el("input", { type: "checkbox" }); inputs[k] = cbx;
-        fb.append(el("label", { style: "display:flex;gap:8px;align-items:center;padding:6px 0;font-size:14px" }, [cbx, el("span", { textContent: label })]));
-      });
-    } else {
-      CLOSING_FIELDS.forEach(([k, label]) => {
-        const inp = el("input", { type: "text", style: "flex:1;min-width:160px" }); inputs[k] = inp;
-        fb.append(el("div", { style: "display:flex;gap:8px;align-items:center;padding:6px 0;flex-wrap:wrap" }, [el("div", { style: "min-width:160px;font-size:14px", textContent: label }), inp]));
-      });
-    }
-    fb.append(el("div", { style: "margin-top:12px;font-weight:700", textContent: "Photos (4 required)" }));
-    const prow = el("div", { style: "display:flex;gap:12px;flex-wrap:wrap;margin-top:6px" });
-    for (let i = 0; i < 4; i++) {
-      const pin = el("input", { type: "file", accept: "image/*" });
-      const pv = el("img", { title: "Click to enlarge", style: "display:none;width:48px;height:48px;object-fit:cover;border-radius:4px;border:1px solid #ddd;cursor:pointer" });
-      pv.onclick = () => { if (pv.src) window.open(pv.src, "_blank"); };
-      pin.onchange = () => { const f = pin.files && pin.files[0]; if (f) { pv.src = URL.createObjectURL(f); pv.style.display = "inline-block"; } else { pv.style.display = "none"; pv.removeAttribute("src"); } };
-      photoIns.push({ pin, pv });
-      prow.append(el("div", { style: "display:flex;flex-direction:column;gap:4px;align-items:center" }, [el("span", { className: "sub", textContent: "Photo " + (i + 1) }), pin, pv]));
-    }
-    fb.append(prow);
-    const msg = el("span", { className: "msg" }); const submit = el("button", { className: "btn", textContent: "Submit " + title.toLowerCase() });
-    fb.append(el("div", { className: "order-total", style: "margin-top:12px" }, [submit, msg]));
-    fc.append(fb); view.append(fc);
-    submit.onclick = async () => {
-      const site_id = curSite();
-      if (!site_id) { msg.textContent = "Select a site first."; msg.className = "msg err"; return; }
-      const files = photoIns.map(p => p.pin.files && p.pin.files[0]).filter(Boolean);
-      if (files.length < 4) { msg.textContent = "Attach all 4 photos before submitting."; msg.className = "msg err"; return; }
-      submit.disabled = true; msg.textContent = "Submitting…"; msg.className = "msg";
-      const row = { site_id: Number(site_id), entry_date: dateI.value || null, recorded_by: byI.value || null };
-      if (isOpen) OPENING_ITEMS.forEach(([k]) => row[k] = !!inputs[k].checked);
-      else CLOSING_FIELDS.forEach(([k]) => row[k] = inputs[k].value.trim() || null);
-      const { data: head, error: he } = await sb.from(table).insert([row]).select().single();
-      if (he) { submit.disabled = false; msg.textContent = he.message; msg.className = "msg err"; return; }
-      const urls = [];
-      for (let i = 0; i < files.length; i++) {
-        const f = files[i]; const path = type + "/" + site_id + "/" + head.id + "/" + i + "_" + f.name.replace(/[^a-zA-Z0-9._-]/g, "");
-        const { error: ue } = await sb.storage.from("openclose").upload(path, f);
-        if (ue) { submit.disabled = false; msg.textContent = "Photo " + (i + 1) + ": " + ue.message; msg.className = "msg err"; return; }
-        urls.push({ path, url: sb.storage.from("openclose").getPublicUrl(path).data.publicUrl });
+  const DOCKET_KEYS = ["instore_dockets", "online_pickup", "uber", "doordash"];
+  const row = el("div", { style: "display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start" });
+  view.append(row);
+  const panels = [];
+  panels.push(buildPanel("opening"));
+  panels.push(buildPanel("closing"));
+
+  function buildPanel(type) {
+    const isOpen = type === "opening";
+    const table = isOpen ? "opening_reports" : "closing_reports";
+    const title = isOpen ? "Opening Report" : "Closing Report";
+    const col = el("div", { style: "flex:1;min-width:320px;display:flex;flex-direction:column;gap:16px" });
+    row.append(col);
+
+    const inputs = {}; const photoIns = []; let totalEl = null;
+    if (canSubmit) {
+      const fc = el("div", { className: "card" }); fc.append(el("h2", { textContent: title }));
+      const fb = el("div", { className: "body" });
+      fb.append(el("p", { className: "sub", style: "margin:0 0 8px", textContent: isOpen ? "Morning opening checks — tick each item, attach 4 photos, then submit." : "End-of-day figures and issues — fill in, attach 4 photos, then submit." }));
+      if (isOpen) {
+        OPENING_ITEMS.forEach(([k, label]) => { const cbx = el("input", { type: "checkbox" }); inputs[k] = cbx; fb.append(el("label", { style: "display:flex;gap:8px;align-items:center;padding:6px 0;font-size:14px" }, [cbx, el("span", { textContent: label })])); });
+      } else {
+        const recalc = () => { let tot = 0; DOCKET_KEYS.forEach(k => { const n = parseFloat(inputs[k].value); if (!isNaN(n)) tot += n; }); if (totalEl) totalEl.textContent = String(tot); };
+        CLOSING_FIELDS.forEach(([k, label]) => {
+          const inp = el("input", { type: "text", style: "flex:1;min-width:120px" }); inputs[k] = inp;
+          if (DOCKET_KEYS.includes(k)) inp.oninput = recalc;
+          fb.append(el("div", { style: "display:flex;gap:8px;align-items:center;padding:6px 0;flex-wrap:wrap" }, [el("div", { style: "min-width:140px;font-size:14px", textContent: label }), inp]));
+        });
+        totalEl = el("strong", { textContent: "0" });
+        fb.append(el("div", { style: "display:flex;gap:8px;align-items:center;padding:8px 0;border-top:1px solid #eee;margin-top:4px" }, [el("div", { style: "min-width:140px;font-size:14px;font-weight:700", textContent: "Total dockets" }), totalEl, el("span", { className: "sub", textContent: "(in-store + online + Uber + DoorDash)" })]));
       }
-      await sb.from(table).update({ attachments: urls }).eq("id", head.id);
-      submit.disabled = false; msg.textContent = "Submitted ✓"; msg.className = "msg ok";
-      if (isOpen) OPENING_ITEMS.forEach(([k]) => inputs[k].checked = false);
-      else CLOSING_FIELDS.forEach(([k]) => inputs[k].value = "");
-      photoIns.forEach(p => { p.pin.value = ""; p.pv.style.display = "none"; p.pv.removeAttribute("src"); });
-      loadHistory();
-    };
-  }
+      fb.append(el("div", { style: "margin-top:12px;font-weight:700", textContent: "Photos (4 required)" }));
+      const prow = el("div", { style: "display:flex;gap:10px;flex-wrap:wrap;margin-top:6px" });
+      for (let i = 0; i < 4; i++) {
+        const pin = el("input", { type: "file", accept: "image/*", style: "max-width:150px" });
+        const pv = el("img", { title: "Click to enlarge", style: "display:none;width:44px;height:44px;object-fit:cover;border-radius:4px;border:1px solid #ddd;cursor:pointer" });
+        pv.onclick = () => { if (pv.src) window.open(pv.src, "_blank"); };
+        pin.onchange = () => { const f = pin.files && pin.files[0]; if (f) { pv.src = URL.createObjectURL(f); pv.style.display = "inline-block"; } else { pv.style.display = "none"; pv.removeAttribute("src"); } };
+        photoIns.push({ pin, pv });
+        prow.append(el("div", { style: "display:flex;flex-direction:column;gap:4px;align-items:center" }, [el("span", { className: "sub", textContent: "Photo " + (i + 1) }), pin, pv]));
+      }
+      fb.append(prow);
+      const msg = el("span", { className: "msg" }); const submit = el("button", { className: "btn", textContent: "Submit " + title.toLowerCase() });
+      fb.append(el("div", { className: "order-total", style: "margin-top:12px" }, [submit, msg]));
+      fc.append(fb); col.append(fc);
+      submit.onclick = async () => {
+        const site_id = curSite();
+        if (!site_id) { msg.textContent = "Select a site first."; msg.className = "msg err"; return; }
+        const files = photoIns.map(p => p.pin.files && p.pin.files[0]).filter(Boolean);
+        if (files.length < 4) { msg.textContent = "Attach all 4 photos before submitting."; msg.className = "msg err"; return; }
+        submit.disabled = true; msg.textContent = "Submitting…"; msg.className = "msg";
+        const rowd = { site_id: Number(site_id), entry_date: dateI.value || null, recorded_by: byI.value || null };
+        if (isOpen) OPENING_ITEMS.forEach(([k]) => rowd[k] = !!inputs[k].checked);
+        else { CLOSING_FIELDS.forEach(([k]) => rowd[k] = inputs[k].value.trim() || null); let tot = 0; DOCKET_KEYS.forEach(k => { const n = parseFloat(inputs[k].value); if (!isNaN(n)) tot += n; }); rowd.total_dockets = tot; }
+        const { data: head, error: he } = await sb.from(table).insert([rowd]).select().single();
+        if (he) { submit.disabled = false; msg.textContent = he.message; msg.className = "msg err"; return; }
+        const urls = [];
+        for (let i = 0; i < files.length; i++) { const f = files[i]; const path = type + "/" + site_id + "/" + head.id + "/" + i + "_" + f.name.replace(/[^a-zA-Z0-9._-]/g, ""); const { error: ue } = await sb.storage.from("openclose").upload(path, f); if (ue) { submit.disabled = false; msg.textContent = "Photo " + (i + 1) + ": " + ue.message; msg.className = "msg err"; return; } urls.push({ path, url: sb.storage.from("openclose").getPublicUrl(path).data.publicUrl }); }
+        await sb.from(table).update({ attachments: urls }).eq("id", head.id);
+        submit.disabled = false; msg.textContent = "Submitted ✓"; msg.className = "msg ok";
+        if (isOpen) OPENING_ITEMS.forEach(([k]) => inputs[k].checked = false);
+        else { CLOSING_FIELDS.forEach(([k]) => inputs[k].value = ""); if (totalEl) totalEl.textContent = "0"; }
+        photoIns.forEach(p => { p.pin.value = ""; p.pv.style.display = "none"; p.pv.removeAttribute("src"); });
+        load();
+      };
+    }
 
-  // recent + CSV
-  const histCard = el("div", { className: "card" });
-  histCard.append(el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap" }, [
-    el("h2", { textContent: "Recent " + title.toLowerCase() + "s" }),
-    el("button", { className: "btn dark", textContent: "Export CSV", onclick: () => ocCSV() })
-  ]));
-  histCard.append(el("div", { className: "body" }));
-  view.append(histCard);
+    const histCard = el("div", { className: "card" });
+    histCard.append(el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap" }, [el("h2", { textContent: "Recent " + title.toLowerCase() + "s" }), el("button", { className: "btn dark", textContent: "Export CSV", onclick: () => csv() })]));
+    histCard.append(el("div", { className: "body" }));
+    col.append(histCard);
 
-  let HIST = [];
-  async function purgePhotos() {
-    const cutoff = new Date(Date.now() - OC_RETAIN_MS).toISOString();
-    try {
-      const { data: old } = await sb.from(table).select("id, attachments").lt("created_at", cutoff).limit(300);
-      if (!old || !old.length) return;
-      const paths = [], ids = [];
-      old.forEach(r => {
+    let HIST = [];
+    async function purge() {
+      const cutoff = new Date(Date.now() - OC_RETAIN_MS).toISOString();
+      try {
+        const { data: old } = await sb.from(table).select("id, attachments").lt("created_at", cutoff).limit(300);
+        if (!old || !old.length) return;
+        const paths = [], ids = [];
+        old.forEach(r => { const atts = r.attachments || []; if (!atts.length) return; atts.forEach(a => { const p = a && a.path ? a.path : (a && a.url ? a.url.split("/public/openclose/")[1] : null); if (p) paths.push(decodeURIComponent(p)); }); ids.push(r.id); });
+        if (paths.length) { try { await sb.storage.from("openclose").remove(paths); } catch (e) {} }
+        for (const id of ids) { await sb.from(table).update({ attachments: [] }).eq("id", id); }
+      } catch (e) {}
+    }
+    async function load() {
+      const hb = histCard.querySelector(".body"); hb.innerHTML = "<div class='empty'>Loading…</div>";
+      await purge();
+      const site_id = curSite();
+      let q = sb.from(table).select("*").order("created_at", { ascending: false }).limit(60);
+      if (site_id) q = q.eq("site_id", Number(site_id));
+      const { data, error } = await q;
+      if (error) { hb.innerHTML = ""; hb.append(el("div", { className: "sub", textContent: error.message })); return; }
+      HIST = data || []; hb.innerHTML = "";
+      if (!HIST.length) { hb.append(el("div", { className: "sub", textContent: site_id ? "No reports yet." : "Select a site and press Load." })); return; }
+      HIST.forEach(r => {
+        hb.append(el("div", { style: "font-weight:600;margin:12px 0 4px", textContent: (r.entry_date || (r.created_at || "").slice(0, 10)) + " · " + allSiteName(r.site_id) + (r.recorded_by ? " · " + r.recorded_by : "") }));
+        const t = el("table", { style: "font-size:13px" }); const tb = el("tbody");
+        if (isOpen) OPENING_ITEMS.forEach(([k, label]) => tb.append(el("tr", {}, [el("td", { textContent: label }), el("td", {}, el("span", { className: "badge " + (r[k] ? "ok" : "bad"), textContent: r[k] ? "Yes" : "No" }))])));
+        else { CLOSING_FIELDS.forEach(([k, label]) => tb.append(el("tr", {}, [el("td", { textContent: label }), el("td", { textContent: (r[k] != null && r[k] !== "") ? r[k] : "—" })]))); tb.append(el("tr", {}, [el("td", { style: "font-weight:700", textContent: "Total dockets" }), el("td", { style: "font-weight:700", textContent: r.total_dockets != null ? r.total_dockets : "—" })])); }
+        t.append(tb); hb.append(el("div", { className: "tablewrap" }, t));
         const atts = r.attachments || [];
-        if (!atts.length) return;
-        atts.forEach(a => { const p = a && a.path ? a.path : (a && a.url ? a.url.split("/public/openclose/")[1] : null); if (p) paths.push(decodeURIComponent(p)); });
-        ids.push(r.id);
+        if (atts.length) { const prow = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px" }); atts.forEach(a => { const u = a && a.url ? a.url : a; prow.append(el("a", { href: u, target: "_blank", title: "Click to enlarge" }, el("img", { src: u, style: "width:52px;height:52px;object-fit:cover;border-radius:4px;border:1px solid #ddd" }))); }); hb.append(prow); }
+        else hb.append(el("div", { className: "sub", style: "margin-bottom:4px", textContent: "Photos removed (older than 168 hours)." }));
       });
-      if (paths.length) { try { await sb.storage.from("openclose").remove(paths); } catch (e) {} }
-      for (const id of ids) { await sb.from(table).update({ attachments: [] }).eq("id", id); }
-    } catch (e) {}
+    }
+    function csv() {
+      if (!HIST.length) return;
+      const cols = isOpen ? OPENING_ITEMS : CLOSING_FIELDS;
+      const head = ["Date", "Site", "Recorded by", ...cols.map(c => c[1]), ...(isOpen ? [] : ["Total dockets"]), "Photos"];
+      const rows = HIST.map(r => [r.entry_date || (r.created_at || "").slice(0, 10), allSiteName(r.site_id), r.recorded_by || "", ...cols.map(([k]) => isOpen ? (r[k] ? "Yes" : "No") : (r[k] != null ? r[k] : "")), ...(isOpen ? [] : [r.total_dockets != null ? r.total_dockets : ""]), (r.attachments || []).map(a => a && a.url ? a.url : a).join(" | ")]);
+      const out = [head, ...rows].map(a => a.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+      const a = el("a", { href: URL.createObjectURL(new Blob([out], { type: "text/csv" })), download: type + "_report_" + new Date().toISOString().slice(0, 10) + ".csv" });
+      document.body.append(a); a.click(); a.remove();
+    }
+    load();
+    return { load };
   }
-  async function loadHistory() {
-    const hb = histCard.querySelector(".body"); hb.innerHTML = "<div class='empty'>Loading…</div>";
-    await purgePhotos();
-    const site_id = curSite();
-    let q = sb.from(table).select("*").order("created_at", { ascending: false }).limit(60);
-    if (site_id) q = q.eq("site_id", Number(site_id));
-    const { data, error } = await q;
-    if (error) { hb.innerHTML = ""; hb.append(el("div", { className: "sub", textContent: error.message })); return; }
-    HIST = data || []; hb.innerHTML = "";
-    if (!HIST.length) { hb.append(el("div", { className: "sub", textContent: site_id ? "No reports yet." : "Select a site and press Load." })); return; }
-    HIST.forEach(r => {
-      hb.append(el("div", { style: "font-weight:600;margin:12px 0 4px", textContent: (r.entry_date || (r.created_at || "").slice(0, 10)) + " · " + allSiteName(r.site_id) + (r.recorded_by ? " · " + r.recorded_by : "") }));
-      const t = el("table", { style: "font-size:13px" }); const tb = el("tbody");
-      if (isOpen) OPENING_ITEMS.forEach(([k, label]) => tb.append(el("tr", {}, [el("td", { textContent: label }), el("td", {}, el("span", { className: "badge " + (r[k] ? "ok" : "bad"), textContent: r[k] ? "Yes" : "No" }))])));
-      else CLOSING_FIELDS.forEach(([k, label]) => tb.append(el("tr", {}, [el("td", { textContent: label }), el("td", { textContent: (r[k] != null && r[k] !== "") ? r[k] : "—" })])));
-      t.append(tb); hb.append(el("div", { className: "tablewrap" }, t));
-      const atts = r.attachments || [];
-      if (atts.length) {
-        const prow = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px" });
-        atts.forEach(a => { const u = a && a.url ? a.url : a; prow.append(el("a", { href: u, target: "_blank", title: "Click to enlarge" }, el("img", { src: u, style: "width:56px;height:56px;object-fit:cover;border-radius:4px;border:1px solid #ddd" }))); });
-        hb.append(prow);
-      } else hb.append(el("div", { className: "sub", style: "margin-bottom:4px", textContent: "Photos removed (older than 168 hours)." }));
-    });
-  }
-  function ocCSV() {
-    if (!HIST.length) return;
-    const cols = isOpen ? OPENING_ITEMS : CLOSING_FIELDS;
-    const head = ["Date", "Site", "Recorded by", ...cols.map(c => c[1]), "Photos"];
-    const rows = HIST.map(r => [r.entry_date || (r.created_at || "").slice(0, 10), allSiteName(r.site_id), r.recorded_by || "",
-      ...cols.map(([k]) => isOpen ? (r[k] ? "Yes" : "No") : (r[k] != null ? r[k] : "")), (r.attachments || []).map(a => a && a.url ? a.url : a).join(" | ")]);
-    const csv = [head, ...rows].map(a => a.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
-    const a = el("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: type + "_report_" + new Date().toISOString().slice(0, 10) + ".csv" });
-    document.body.append(a); a.click(); a.remove();
-  }
-  loadHistory();
 }
