@@ -301,6 +301,9 @@ async function boot() {
       { id: "repair_logs", label: "Repair Logs" },
       { id: "customer_credits", label: "Customer Complaints / Store Credits" }
     ]},
+    { header: "Opening & Closing Procedures", show: true, items: [
+      { id: "open_close", label: "Opening & Closing Report" }
+    ]},
     { header: "Documents & Requests", items: [
       { id: "leave", label: "Leave" },
       { id: "leverage", label: "Leverage Form" },
@@ -323,9 +326,6 @@ async function boot() {
     ]},
     { header: "Operations", show: true, items: [
       { id: "ops_checklist", label: "Daily Checklist" }
-    ]},
-    { header: "Opening & Closing Procedures", show: true, items: [
-      { id: "open_close", label: "Opening & Closing Report" }
     ]},
     { header: "Admin", show: IS_ADMIN || IS_FINANCE || IS_VIEWER, items: [
       { id: "catalogue", label: "Catalogue" }
