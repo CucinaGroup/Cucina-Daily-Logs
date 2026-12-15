@@ -314,8 +314,8 @@ async function boot() {
       { id: "fire", label: "Fire Inspection" }
     ]},
     { header: null, show: !IS_FINANCE || IS_VIEWER, items: [{ id: "complaints", label: "Complaints / Suggestions Box" }] },
+    { header: null, show: true, items: [{ id: "cash", label: "Daily Cash Sales Log" }] },
     { header: "Manager Portal", show: mgr || IS_FINANCE || IS_VIEWER, items: [
-      { id: "cash", label: "Daily Cash Sales Log" },
       { id: "order", label: "Site Order" },
       { id: "manual_tyro", label: "Manual Tyro Records" },
       { id: "refunds", label: "Refunds Records" }
