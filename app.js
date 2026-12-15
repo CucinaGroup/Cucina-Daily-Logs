@@ -64,7 +64,7 @@ function procDef(label, category, opts = {}) {
 }
 const LOGS = {
   sites: {
-    label: "Sites", table: "sites", isSites: true,
+    label: "Sites", table: "sites", isSites: true, editable: true,
     fields: [
       { key: "code", label: "Code", type: "text" },
       { key: "name", label: "Site name", type: "text" },
@@ -702,7 +702,16 @@ async function loadTable(id, card, flt = {}) {
       if ((c.key === "cost" || c.key === "amount") && v !== "") v = "$" + Number(v).toFixed(2);
       return el("td", { textContent: String(v) });
     });
-    if (canEdit) cells.push(el("td", {}, el("button", { className: "btn ghost", textContent: "Edit", onclick: () => card._onEdit(r) })));
+    if (canEdit) {
+      const acts = [el("button", { className: "btn ghost", textContent: "Edit", onclick: () => card._onEdit(r) })];
+      if (def.isSites && IS_ADMIN) acts.push(el("button", { className: "btn ghost", textContent: "Delete", style: "color:#b91c1c", onclick: async () => {
+        if (!confirm("Delete site " + (r.code || r.name || "") + "? This cannot be undone.")) return;
+        const { error } = await sb.from("sites").delete().eq("id", r.id);
+        if (error) { alert(error.message); return; }
+        await loadSites(); loadTable(id, card);
+      } }));
+      cells.push(el("td", {}, el("div", { style: "display:flex;gap:4px" }, acts)));
+    }
     tb.append(el("tr", {}, cells));
   });
   table.append(tb);
