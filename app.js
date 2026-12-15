@@ -49,6 +49,7 @@ function procDef(label, category, opts = {}) {
     : { key: "entry_time", label: "Time", type: "select", options: TIME_OPTIONS, req: true };
   return {
     label, table: "process_logs", fixed: { category }, editable: true,
+    intro: "This log records the temperature controls applied during the cooking, reheating, hot-holding and cooling of food items in the " + category + " category. For each entry, staff are required to record the food item, the process being carried out, the measured temperature, and the time of the check, together with any corrective action taken where a reading falls outside the safe range.\n\nAccurate and timely completion of this log demonstrates that critical temperature controls are monitored throughout food preparation, and forms part of the site's food-safety compliance records for council and audit purposes.",
     fields: [
       { key: "entry_date", label: "Date", type: "date", req: true },
       timeField,
@@ -74,6 +75,7 @@ const LOGS = {
   },
   deliveries: {
     label: "Delivery Temp Log", table: "deliveries", editable: true,
+    intro: "This log records the temperature and condition of all goods received at the site upon delivery. For each delivery, staff are required to record the date and time of receipt, the supplier, the item received, its temperature at the point of delivery, the best-before date, and whether the delivery was accepted or rejected. Any delivery falling outside the acceptable temperature range must be noted, together with the corrective action taken.\n\nAccurate completion of this log is a critical food-safety control and forms part of the site's compliance records for council and audit purposes.",
     fields: [
       { key: "entry_date", label: "Date", type: "date", req: true },
       { key: "entry_time", label: "Time", type: "time" },
@@ -94,6 +96,7 @@ const LOGS = {
   },
   fridge_freezer: {
     label: "Fridge/Freezer Temp Log", table: "fridge_freezer", editable: true,
+    intro: "This log records the operating temperatures of all refrigeration and freezer units across the site. Temperatures are to be recorded at the scheduled collection times each day for each unit, together with the name of the staff member responsible. Where a unit is found to be operating outside its safe temperature range, the corrective action taken must be recorded.\n\nMaintaining this log is an essential food-safety requirement and demonstrates ongoing temperature monitoring during council and compliance inspections.",
     fields: [
       { key: "entry_date", label: "Date", type: "today", req: true },
       { key: "entry_time", label: "Collection time", type: "select", options: [{ value: "10:00", label: "10:00 AM" }, { value: "17:00", label: "5:00 PM" }], req: true },
@@ -112,6 +115,7 @@ const LOGS = {
   process_freezer: procDef("Process - Freeze Temp Log", "Freezer"),
   food_waste: {
     label: "Food Wastage Log", table: "food_waste", totals: ["quantity","cost"],
+    intro: "This log records all food wastage incurred at the site, including the item, the reason for the loss, the quantity and unit, and the associated cost. Where there is no wastage for the day, this should be indicated using the 'No wastage today' option. All entries are to be recorded accurately and promptly.\n\nMonitoring food wastage supports cost control and informs ordering and preparation practices across the site.",
     fields: [
       { key: "entry_date", label: "Date", type: "date", req: true },
       { key: "entry_time", label: "Time", type: "time" },
@@ -127,7 +131,7 @@ const LOGS = {
   },
   petty_cash: {
     label: "Petty Cash Log", table: "petty_cash", totals: ["amount"],
-    intro: "This record is used to track and monitor all petty cash transactions for each store. Everyone is required to record every expense accurately, including the date, description of the purchase, amount spent, and remaining cash balance. All expenses must be supported by valid receipts or proof of purchase.\n\nPlease ensure that all entries are complete, accurate, and updated promptly to maintain proper financial records and accountability.",
+    intro: "This record is used to track and monitor all petty cash transactions for each site. Staff are required to record every expense accurately, including the date, a description of the purchase, the amount spent, and the person recording the transaction. All expenses must be supported by a valid receipt or proof of purchase, which should be retained in accordance with site procedures.\n\nPlease ensure that all entries are complete, accurate, and updated promptly. Maintaining an accurate petty cash record supports proper financial control and accountability, and allows Finance to reconcile site expenditure with confidence.",
     fields: [
       { key: "entry_date", label: "Date", type: "date", req: true },
       { key: "site_id", label: "Site", type: "site", req: true },
@@ -138,6 +142,7 @@ const LOGS = {
   },
   repair_logs: {
     label: "Repair Logs", table: "repair_logs", editable: true, photoBucket: "repair-photos",
+    intro: "This log records all equipment faults and repairs at the site. For each item, staff should record the equipment affected, its make and supplier, its warranty status, and a description of the issue. Once a repair has been completed, the entry should be updated to mark it as resolved, together with the resolution date and the details of who carried out and confirmed the repair.\n\nKeeping this log current ensures that outstanding faults are tracked through to completion and that maintenance and warranty records are readily available for review.",
     editRoles: ["site","manager","admin"],       // everyone (not Finance) can mark it resolved
     editFields: ["resolved","resolved_date"],    // non-admins may only set these; admin edits all
     fields: [
@@ -161,6 +166,7 @@ const LOGS = {
   },
   customer_credits: {
     label: "Customer Complaints / Store Credits", table: "customer_credits", editable: true,
+    intro: "This log records customer complaints and any store credits issued at the site. For each matter, staff should record the customer's details, a concise description of the incident, the action taken, and whether a store credit was provided. Where a store credit is issued, the person authorising it and the date on which it is claimed should also be recorded.\n\nAccurate records support the fair and consistent resolution of customer matters and provide head office with visibility of any recurring issues.",
     fields: [
       { key: "entry_date", label: "Date", type: "date", req: true },
       { key: "site_id", label: "Site", type: "site", req: true },
@@ -179,7 +185,7 @@ const LOGS = {
     label: "Leverage Form", table: "leverage_forms", editable: true,
     editRoles: ["site","manager","admin"],       // everyone (not Finance) can update the status
     editFields: ["status","return_date"],        // non-admins may only set these; admin edits all
-    intro: "Log items borrowed between sites. Once an item is returned, open the entry, set the Status to Returned and fill the Return date.",
+    intro: "This form records items borrowed or transferred between sites. For each item, staff should record the date, the site concerned, the item borrowed, and the person recording the transaction. Once an item has been returned, the entry should be opened and its status updated to Returned, together with the date of return.\n\nMaintaining this record ensures that items moved between sites are accounted for and returned promptly, and provides a clear history of inter-site transfers.",
     fields: [
       { key: "entry_date", label: "Date", type: "date", req: true },
       { key: "site_id", label: "Site", type: "site", req: true },
@@ -191,6 +197,7 @@ const LOGS = {
   },
   manual_tyro: {
     label: "Manual Tyro Records", table: "manual_tyro", editable: true,
+    intro: "This log records manual Tyro transactions processed at the site, including the date, time, amount, and the reason the transaction was entered manually. Manual entries should be recorded promptly and accompanied by sufficient detail to allow the transaction to be reconciled against the site's takings.\n\nThese records assist Finance in verifying card takings and in investigating any discrepancies.",
     fields: [
       { key: "entry_date", label: "Date", type: "date", req: true },
       { key: "entry_time", label: "Time", type: "time" },
@@ -202,6 +209,7 @@ const LOGS = {
   },
   refunds: {
     label: "Refunds Records", table: "refunds", editable: true,
+    intro: "This log records refunds issued at the site, including the date, time, amount, type (Cash or Tyro), and the reason for the refund. Each refund should be recorded accurately and with sufficient detail to support later reconciliation.\n\nMaintaining complete refund records supports financial accountability and assists Finance in reviewing site takings.",
     fields: [
       { key: "entry_date", label: "Date", type: "date", req: true },
       { key: "entry_time", label: "Time", type: "time" },
@@ -314,8 +322,10 @@ async function boot() {
       { id: "fire", label: "Fire Inspection" }
     ]},
     { header: "COE Request", show: true, items: [{ id: "coe_request", label: "COE Request" }] },
-    { header: "Change Request", show: true, items: [{ id: "change_request", label: "Change Request" }] },
-    { header: null, show: !IS_FINANCE || IS_VIEWER, items: [{ id: "complaints", label: "Complaints / Suggestions Box" }] },
+    { header: "Daily Site Request", show: true, items: [
+      { id: "change_request", label: "Change Request" },
+      { id: "complaints", label: "Complaints / Suggestions Box" }
+    ]},
     { header: null, show: true, items: [{ id: "cash", label: "Daily Cash Sales Log" }] },
     { header: "Manager Portal", show: mgr || IS_FINANCE || IS_VIEWER, items: [
       { id: "order", label: "Site Order" },
@@ -3522,8 +3532,9 @@ async function renderCOE(view) {
   const intro = el("div", { className: "card" });
   intro.append(el("h2", { textContent: "Certificate of Employment (COE) Request" }));
   const ib = el("div", { className: "body" });
-  ib.append(el("p", { style: "margin:0 0 8px;font-size:14px;line-height:1.5;color:#333", textContent: "This tab allows each site to submit the details required to prepare a staff member's Certificate of Employment. Please provide the employee's full name, the brand and position under which they worked, their employment type, and the email address to which the certificate should be sent. Head office reviews each request and marks it Completed once the certificate has been issued and sent to the nominated email." }));
-  ib.append(el("p", { style: "margin:0;font-size:13px;line-height:1.5;color:#b45309", textContent: "Please note: the information entered here may not reflect the final Certificate of Employment. It serves only as a guide to cross-check the employee's details. All data held by head office is the information that will be honoured on the issued certificate. Records in this tab are removed automatically after 45 days." }));
+  ib.append(el("p", { style: "margin:0 0 10px;font-size:14px;line-height:1.6;color:#333", textContent: "The Certificate of Employment (COE) Request module enables each site to formally lodge the information required by head office to prepare a staff member's Certificate of Employment. For every request, please record the employee's full legal name, the brand and the position under which they were employed at the relevant site, their employment classification (Casual, Part-time or Full Time), and the email address to which the completed certificate is to be issued. Submitting accurate and complete details allows head office to process each certificate promptly and without the need for further clarification." }));
+  ib.append(el("p", { style: "margin:0 0 10px;font-size:14px;line-height:1.6;color:#333", textContent: "Once a request has been lodged it is locked for editing, in order to preserve the integrity of the submitted information. Should any detail require correction, the site should ask a manager to unlock the entry; a manager may also amend the information directly where an error is identified. Head office reviews each submission and updates its status to Completed only once the certificate has been issued and forwarded to the nominated email address." }));
+  ib.append(el("p", { style: "margin:0;font-size:13px;line-height:1.6;color:#b45309", textContent: "Please note that the information entered in this module may not correspond exactly to the final Certificate of Employment. It is provided solely as a reference to assist in cross-checking the employee's details. In all cases, the records held by head office are the authoritative source and are the information that will be honoured on the issued certificate. For data-management purposes, entries in this module are retained for 45 days and are then removed automatically." }));
   intro.append(ib); view.append(intro);
 
   // context (site)
@@ -3684,7 +3695,11 @@ async function renderChange(view) {
 
   const intro = el("div", { className: "card" });
   intro.append(el("h2", { textContent: "Change Request (coins / notes)" }));
-  intro.append(el("div", { className: "body" }, el("p", { style: "margin:0;font-size:14px;line-height:1.5;color:#333", textContent: "Each site can request change to be brought in — tick the denominations needed (coins or notes) and add a note if useful. Every site can see all requests here, so once a request has been fulfilled, tick it Completed to let other sites know and avoid double-ups. Requests are removed automatically after 15 days." })));
+  const cib = el("div", { className: "body" });
+  cib.append(el("p", { style: "margin:0 0 10px;font-size:14px;line-height:1.6;color:#333", textContent: "The Change Request module allows each site to formally request coin or note change to be delivered to its premises. For every request, please indicate the denominations required by selecting the relevant tick boxes, and use the note field to specify any particular quantities or instructions, for example a set dollar value in a given denomination. Accurate requests assist in ensuring that each site maintains an adequate float for daily trading." }));
+  cib.append(el("p", { style: "margin:0 0 10px;font-size:14px;line-height:1.6;color:#333", textContent: "This module operates as a shared board that is visible to every site. All outstanding and completed requests are displayed together so that sites may coordinate and avoid duplicating a delivery that has already been actioned. Once a request has been fulfilled, the responsible site should mark it as Completed; the system records which site completed the request and the time at which it was actioned, and the entry is then moved to the completed section for reference." }));
+  cib.append(el("p", { style: "margin:0;font-size:13px;line-height:1.6;color:#b45309", textContent: "For data-management purposes, entries in this module are retained for 15 days and are then removed automatically." }));
+  intro.append(cib);
   view.append(intro);
 
   // request form
