@@ -3556,45 +3556,48 @@ async function renderCOE(view) {
   if (canSubmit) {
     const fc = el("div", { className: "card" }); fc.append(el("h2", { textContent: "New COE request" }));
     const fb = el("div", { className: "body" });
-    fb.append(el("p", { className: "sub", style: "margin:0 0 8px", textContent: "Add one row per employee. You can add several rows and submit them all at once." }));
+    const nameI = el("input", { type: "text", placeholder: "Employee full name" });
+    const emailI = el("input", { type: "email", placeholder: "Email where the COE will be sent" });
+    fb.append(el("div", { className: "formgrid" }, [fieldWrap("Employee full name", nameI), fieldWrap("Email where the COE will be sent", emailI)]));
+    fb.append(el("div", { style: "font-weight:700;margin:10px 0 4px", textContent: "Sites worked" }));
+    fb.append(el("p", { className: "sub", style: "margin:0 0 6px", textContent: "Add a line for each site / brand this employee worked under. One name can have several sites." }));
     const rowsHost = el("div"); fb.append(rowsHost);
-    const formRows = [];
+    const expRows = [];
     function addRow() {
-      const nameI = el("input", { type: "text", placeholder: "Full name" });
       const brandI = el("select"); brandI.append(el("option", { value: "", textContent: "— brand —" })); COE_BRANDS.forEach(x => brandI.append(el("option", { value: x, textContent: x })));
       const posI = el("input", { type: "text", placeholder: "Position" });
       const empI = el("select"); empI.append(el("option", { value: "", textContent: "— type —" })); COE_EMP.forEach(x => empI.append(el("option", { value: x, textContent: x })));
-      const emailI = el("input", { type: "email", placeholder: "Email for COE" });
-      const ref = { nameI, brandI, posI, empI, emailI };
-      const rm = el("button", { className: "btn ghost small", textContent: "✕", title: "Remove row", onclick: () => { const i = formRows.indexOf(ref); if (i >= 0) formRows.splice(i, 1); row.remove(); if (!formRows.length) addRow(); } });
+      const ref = { brandI, posI, empI };
+      const rm = el("button", { className: "btn ghost small", textContent: "✕", title: "Remove line", onclick: () => { const i = expRows.indexOf(ref); if (i >= 0) expRows.splice(i, 1); row.remove(); if (!expRows.length) addRow(); } });
       const row = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;border-bottom:1px solid #eee;padding:8px 0" }, [
-        fieldWrap("Employee full name", nameI), fieldWrap("Brand", brandI), fieldWrap("Position", posI), fieldWrap("Employment Type", empI), fieldWrap("Email", emailI), rm
+        fieldWrap("Brand", brandI), fieldWrap("Position", posI), fieldWrap("Employment Type", empI), rm
       ]);
-      formRows.push(ref); rowsHost.append(row);
+      expRows.push(ref); rowsHost.append(row);
     }
     addRow();
-    const addBtn = el("button", { className: "btn ghost", textContent: "+ Add employee", onclick: () => addRow() });
-    const msg = el("span", { className: "msg" }); const save = el("button", { className: "btn", textContent: "Submit all" });
+    const addBtn = el("button", { className: "btn ghost", textContent: "+ Add site", onclick: () => addRow() });
+    const msg = el("span", { className: "msg" }); const save = el("button", { className: "btn", textContent: "Submit request" });
     fb.append(el("div", { className: "actions", style: "margin-top:10px" }, [addBtn, save, msg]));
     fc.append(fb); view.append(fc);
     save.onclick = async () => {
       const site_id = curSite();
       if (!site_id) { msg.textContent = "Select a site first."; msg.className = "msg err"; return; }
-      const payload = [];
-      for (const r of formRows) {
-        const name = r.nameI.value.trim(), email = r.emailI.value.trim();
-        if (!name && !email && !r.posI.value.trim() && !r.brandI.value && !r.empI.value) continue;   // skip blank rows
-        if (!name) { msg.textContent = "Each row needs an employee full name."; msg.className = "msg err"; return; }
-        if (!email) { msg.textContent = "Each row needs an email for the COE."; msg.className = "msg err"; return; }
-        payload.push({ site_id: Number(site_id), employee_name: name, brand: r.brandI.value || null, position: r.posI.value.trim() || null, employment_type: r.empI.value || null, email, status: "In Progress", locked: true });
-      }
-      if (!payload.length) { msg.textContent = "Add at least one employee."; msg.className = "msg err"; return; }
-      save.disabled = true; msg.textContent = "Submitting…"; msg.className = "msg";
-      const { error } = await sb.from("coe_requests").insert(payload);
+      if (!nameI.value.trim()) { msg.textContent = "Enter the employee's full name."; msg.className = "msg err"; return; }
+      if (!emailI.value.trim()) { msg.textContent = "Enter the email for the COE."; msg.className = "msg err"; return; }
+      const experience = expRows.map(r => ({ brand: r.brandI.value || null, position: r.posI.value.trim() || null, employment_type: r.empI.value || null }))
+        .filter(x => x.brand || x.position || x.employment_type);
+      if (!experience.length) { msg.textContent = "Add at least one site the employee worked."; msg.className = "msg err"; return; }
+      save.disabled = true; msg.textContent = "Checking…"; msg.className = "msg";
+      // prevent re-entering the same employee: block a duplicate name + email
+      const nm = nameI.value.trim(), em = emailI.value.trim();
+      const { data: dup } = await sb.from("coe_requests").select("id").ilike("employee_name", nm).ilike("email", em).limit(1);
+      if (dup && dup.length) { save.disabled = false; msg.textContent = "A COE request for this employee and email already exists — it cannot be re-entered."; msg.className = "msg err"; return; }
+      msg.textContent = "Submitting…";
+      const { error } = await sb.from("coe_requests").insert([{ site_id: Number(site_id), employee_name: nm, email: em, experience, status: "In Progress", locked: true }]);
       save.disabled = false;
       if (error) { msg.textContent = error.message; msg.className = "msg err"; return; }
-      msg.textContent = "Submitted ✓ (" + payload.length + " employee" + (payload.length > 1 ? "s" : "") + ")"; msg.className = "msg ok";
-      rowsHost.innerHTML = ""; formRows.length = 0; addRow();
+      msg.textContent = "Submitted ✓"; msg.className = "msg ok";
+      nameI.value = ""; emailI.value = ""; rowsHost.innerHTML = ""; expRows.length = 0; addRow();
       loadList();
     };
   }
@@ -3611,8 +3614,18 @@ async function renderCOE(view) {
   view.append(listCard);
 
   const canManage = IS_ADMIN || IS_MANAGER;   // manager/head office: unlock + edit anytime
+  // one employee can have several sites — stored in r.experience; fall back to legacy single columns
+  function coeExp(r) {
+    if (Array.isArray(r.experience) && r.experience.length) return r.experience;
+    if (r.brand || r.position || r.employment_type) return [{ brand: r.brand, position: r.position, employment_type: r.employment_type }];
+    return [];
+  }
+  function coeExpLine(x) { return [x.brand, x.position, x.employment_type].filter(Boolean).join(" · "); }
   // copy helper — puts the COE details on the clipboard for the admin to paste
-  function coeRowText(r) { return `Employee: ${r.employee_name || ""}\nBrand: ${r.brand || ""}\nPosition: ${r.position || ""}\nEmployment type: ${r.employment_type || ""}\nEmail: ${r.email || ""}`; }
+  function coeRowText(r) {
+    const sites = coeExp(r).map(x => "  - " + coeExpLine(x)).join("\n");
+    return `Employee: ${r.employee_name || ""}\nEmail: ${r.email || ""}\nSites worked:\n${sites}`;
+  }
   async function copyCOE(list) {
     const text = (Array.isArray(list) ? list : [list]).map(coeRowText).join("\n\n");
     try { await navigator.clipboard.writeText(text); }
@@ -3630,7 +3643,7 @@ async function renderCOE(view) {
     if (error) { tw.innerHTML = `<div class='empty'>${error.message}</div>`; return; }
     ROWS = data || [];
     if (!ROWS.length) { tw.innerHTML = "<div class='empty'>No COE requests yet.</div>"; return; }
-    const cols = ["Requested", "Site", "Employee full name", "Brand", "Position", "Employment Type", "COE email", "Status", "Locked", "Action"];
+    const cols = ["Requested", "Site", "Employee full name", "Sites worked (brand · position · type)", "COE email", "Status", "Locked", "Action"];
     const table = el("table");
     table.append(el("thead", {}, el("tr", {}, cols.map(c => el("th", { textContent: c })))));
     const tb = el("tbody");
@@ -3657,13 +3670,12 @@ async function renderCOE(view) {
         else actions.push(el("span", { className: "sub", textContent: "Locked — ask your manager to unlock" }));
       }
       if (IS_ADMIN) actions.push(el("button", { className: "btn ghost small", textContent: "Copy", title: "Copy details", onclick: async (e) => { await copyCOE(r); const t = e.target; const o = t.textContent; t.textContent = "Copied ✓"; setTimeout(() => { t.textContent = o; }, 1200); } }));
+      const expCell = el("td", {}, el("div", {}, coeExp(r).map(x => el("div", { style: "font-size:13px", textContent: coeExpLine(x) }))));
       tb.append(el("tr", {}, [
         el("td", { textContent: (r.created_at || "").slice(0, 10) }),
         el("td", { textContent: allSiteName(r.site_id) }),
         el("td", { textContent: r.employee_name || "" }),
-        el("td", { textContent: r.brand || "" }),
-        el("td", { textContent: r.position || "" }),
-        el("td", { textContent: r.employment_type || "" }),
+        expCell,
         el("td", { textContent: r.email || "" }),
         statusCell, lockCell,
         el("td", {}, el("div", { style: "display:flex;gap:4px;flex-wrap:wrap" }, actions))
@@ -3675,31 +3687,47 @@ async function renderCOE(view) {
     const host = listCard.querySelector(".coe-edit"); host.innerHTML = "";
     const box = el("div", { className: "card", style: "margin-bottom:10px" }); const b = el("div", { className: "body" });
     b.append(el("div", { style: "font-weight:600;margin-bottom:6px", textContent: "Edit COE request — " + (r.employee_name || "") }));
-    const grid = el("div", { className: "formgrid" });
     const nameI = el("input", { type: "text", value: r.employee_name || "" });
-    const brandI = el("select"); brandI.append(el("option", { value: "", textContent: "— brand —" })); COE_BRANDS.forEach(x => brandI.append(el("option", { value: x, textContent: x }))); brandI.value = r.brand || "";
-    const posI = el("input", { type: "text", value: r.position || "" });
-    const empI = el("select"); empI.append(el("option", { value: "", textContent: "— type —" })); COE_EMP.forEach(x => empI.append(el("option", { value: x, textContent: x }))); empI.value = r.employment_type || "";
     const emailI = el("input", { type: "email", value: r.email || "" });
-    grid.append(fieldWrap("Employee full name", nameI), fieldWrap("Brand", brandI), fieldWrap("Position", posI), fieldWrap("Employment Type", empI), fieldWrap("Email", emailI));
-    b.append(grid);
-    const m = el("span", { className: "msg" }); const save = el("button", { className: "btn", textContent: "Save changes" }); const cancel = el("button", { className: "btn ghost", textContent: "Cancel", onclick: () => { host.innerHTML = ""; } });
+    b.append(el("div", { className: "formgrid" }, [fieldWrap("Employee full name", nameI), fieldWrap("Email", emailI)]));
+    b.append(el("div", { style: "font-weight:700;margin:10px 0 4px", textContent: "Sites worked" }));
+    const eHost = el("div"); b.append(eHost); const eRows = [];
+    function eAdd(x) {
+      x = x || {};
+      const brandI = el("select"); brandI.append(el("option", { value: "", textContent: "— brand —" })); COE_BRANDS.forEach(v => brandI.append(el("option", { value: v, textContent: v }))); brandI.value = x.brand || "";
+      const posI = el("input", { type: "text", value: x.position || "", placeholder: "Position" });
+      const empI = el("select"); empI.append(el("option", { value: "", textContent: "— type —" })); COE_EMP.forEach(v => empI.append(el("option", { value: v, textContent: v }))); empI.value = x.employment_type || "";
+      const ref = { brandI, posI, empI };
+      const rm = el("button", { className: "btn ghost small", textContent: "✕", onclick: () => { const i = eRows.indexOf(ref); if (i >= 0) eRows.splice(i, 1); row.remove(); if (!eRows.length) eAdd(); } });
+      const row = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;border-bottom:1px solid #eee;padding:8px 0" }, [fieldWrap("Brand", brandI), fieldWrap("Position", posI), fieldWrap("Employment Type", empI), rm]);
+      eRows.push(ref); eHost.append(row);
+    }
+    const exist = coeExp(r); if (exist.length) exist.forEach(eAdd); else eAdd();
+    const m = el("span", { className: "msg" }); const save = el("button", { className: "btn", textContent: "Save changes" });
+    const addS = el("button", { className: "btn ghost", textContent: "+ Add site", onclick: () => eAdd() });
+    const cancel = el("button", { className: "btn ghost", textContent: "Cancel", onclick: () => { host.innerHTML = ""; } });
     save.onclick = async () => {
       if (!nameI.value.trim()) { m.textContent = "Employee full name is required."; m.className = "msg err"; return; }
+      const experience = eRows.map(e => ({ brand: e.brandI.value || null, position: e.posI.value.trim() || null, employment_type: e.empI.value || null })).filter(x => x.brand || x.position || x.employment_type);
       save.disabled = true; m.textContent = "Saving…"; m.className = "msg";
-      const { error } = await sb.from("coe_requests").update({ employee_name: nameI.value.trim(), brand: brandI.value || null, position: posI.value.trim() || null, employment_type: empI.value || null, email: emailI.value.trim() || null }).eq("id", r.id);
+      const { error } = await sb.from("coe_requests").update({ employee_name: nameI.value.trim(), email: emailI.value.trim() || null, experience }).eq("id", r.id);
       save.disabled = false;
       if (error) { m.textContent = error.message; m.className = "msg err"; return; }
       host.innerHTML = ""; loadList();
     };
-    b.append(el("div", { className: "actions" }, [save, cancel, m]));
+    b.append(el("div", { className: "actions", style: "margin-top:10px" }, [addS, save, cancel, m]));
     box.append(b); host.append(box);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   function coeCSV() {
     if (!ROWS.length) return;
     const head = ["Requested", "Site", "Employee full name", "Brand", "Position", "Employment Type", "COE email", "Status"];
-    const rows = ROWS.map(r => [(r.created_at || "").slice(0, 10), allSiteName(r.site_id), r.employee_name || "", r.brand || "", r.position || "", r.employment_type || "", r.email || "", r.status || "In Progress"]);
+    const rows = [];
+    ROWS.forEach(r => {
+      const exp = coeExp(r); const base = [(r.created_at || "").slice(0, 10), allSiteName(r.site_id), r.employee_name || ""];
+      if (!exp.length) rows.push([...base, "", "", "", r.email || "", r.status || "In Progress"]);
+      else exp.forEach(x => rows.push([...base, x.brand || "", x.position || "", x.employment_type || "", r.email || "", r.status || "In Progress"]));
+    });
     const csv = [head, ...rows].map(a => a.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
     const a = el("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: "coe_requests_" + new Date().toISOString().slice(0, 10) + ".csv" });
     document.body.append(a); a.click(); a.remove();
