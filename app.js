@@ -3527,6 +3527,9 @@ async function renderCOE(view) {
   try { const { data } = await sb.rpc("all_sites"); ALL_SITES = data || []; } catch (e) { ALL_SITES = SITES.slice(); }
   const canPick = IS_ADMIN || IS_FINANCE || IS_VIEWER;
   const canSubmit = !IS_FINANCE && !IS_VIEWER;   // any site login may request; finance + viewer view only
+  // brand/company list — admin-managed in coe_brands; falls back to the defaults
+  let BRANDS = COE_BRANDS.slice();
+  try { const { data } = await sb.from("coe_brands").select("name").order("name"); if (data && data.length) BRANDS = data.map(d => d.name); } catch (e) {}
 
   // intro (formal, educational)
   const intro = el("div", { className: "card" });
@@ -3536,6 +3539,29 @@ async function renderCOE(view) {
   ib.append(el("p", { style: "margin:0 0 10px;font-size:14px;line-height:1.6;color:#333", textContent: "Once a request has been lodged it is locked for editing, in order to preserve the integrity of the submitted information. Should any detail require correction, the site should ask a manager to unlock the entry; a manager may also amend the information directly where an error is identified. Head office reviews each submission and updates its status to Completed only once the certificate has been issued and forwarded to the nominated email address." }));
   ib.append(el("p", { style: "margin:0;font-size:13px;line-height:1.6;color:#b45309", textContent: "Please note that the information entered in this module may not correspond exactly to the final Certificate of Employment. It is provided solely as a reference to assist in cross-checking the employee's details. In all cases, the records held by head office are the authoritative source and are the information that will be honoured on the issued certificate. For data-management purposes, entries in this module are retained for 45 days and are then removed automatically." }));
   intro.append(ib); view.append(intro);
+
+  // admin: manage the brands / companies shown in the Brand dropdown
+  if (IS_ADMIN) {
+    const bc = el("div", { className: "card" }); bc.append(el("h2", { textContent: "Brands / Companies" }));
+    const bb = el("div", { className: "body" });
+    bb.append(el("p", { className: "sub", style: "margin:0 0 8px", textContent: "Add or remove the companies/brands that appear in the Brand dropdown. Use this when the group takes on a new brand." }));
+    const chips = el("div", { style: "display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px" });
+    BRANDS.forEach(nm => chips.append(el("span", { style: "display:inline-flex;gap:6px;align-items:center;background:var(--input-bg);border:1px solid #e4dfc4;border-radius:14px;padding:4px 10px;font-size:13px" }, [
+      el("span", { textContent: nm }),
+      el("button", { className: "btn ghost small", textContent: "✕", title: "Remove", onclick: async () => { if (!confirm("Remove " + nm + "?")) return; await sb.from("coe_brands").delete().ilike("name", nm); renderCOE(view); } })
+    ])));
+    bb.append(chips);
+    const nb = el("input", { type: "text", placeholder: "New brand / company name" });
+    const bmsg = el("span", { className: "msg" });
+    const addB = el("button", { className: "btn", textContent: "Add", onclick: async () => {
+      const v = nb.value.trim(); if (!v) return;
+      addB.disabled = true; const { error } = await sb.from("coe_brands").insert([{ name: v }]); addB.disabled = false;
+      if (error) { bmsg.textContent = error.message; bmsg.className = "msg err"; return; }
+      renderCOE(view);
+    } });
+    bb.append(el("div", { className: "actions" }, [nb, addB, bmsg]));
+    bc.append(bb); view.append(bc);
+  }
 
   // context (site)
   const ctx = el("div", { className: "card" }); const cb = el("div", { className: "body" }); const cg = el("div", { className: "filters" });
@@ -3564,7 +3590,7 @@ async function renderCOE(view) {
     const rowsHost = el("div"); fb.append(rowsHost);
     const expRows = [];
     function addRow() {
-      const brandI = el("select"); brandI.append(el("option", { value: "", textContent: "— brand —" })); COE_BRANDS.forEach(x => brandI.append(el("option", { value: x, textContent: x })));
+      const brandI = el("select"); brandI.append(el("option", { value: "", textContent: "— brand —" })); BRANDS.forEach(x => brandI.append(el("option", { value: x, textContent: x })));
       const posI = el("input", { type: "text", placeholder: "Position" });
       const empI = el("select"); empI.append(el("option", { value: "", textContent: "— type —" })); COE_EMP.forEach(x => empI.append(el("option", { value: x, textContent: x })));
       const ref = { brandI, posI, empI };
@@ -3694,7 +3720,7 @@ async function renderCOE(view) {
     const eHost = el("div"); b.append(eHost); const eRows = [];
     function eAdd(x) {
       x = x || {};
-      const brandI = el("select"); brandI.append(el("option", { value: "", textContent: "— brand —" })); COE_BRANDS.forEach(v => brandI.append(el("option", { value: v, textContent: v }))); brandI.value = x.brand || "";
+      const brandI = el("select"); brandI.append(el("option", { value: "", textContent: "— brand —" })); BRANDS.forEach(v => brandI.append(el("option", { value: v, textContent: v }))); brandI.value = x.brand || "";
       const posI = el("input", { type: "text", value: x.position || "", placeholder: "Position" });
       const empI = el("select"); empI.append(el("option", { value: "", textContent: "— type —" })); COE_EMP.forEach(v => empI.append(el("option", { value: v, textContent: v }))); empI.value = x.employment_type || "";
       const ref = { brandI, posI, empI };
