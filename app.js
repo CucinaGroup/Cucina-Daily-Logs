@@ -3898,7 +3898,7 @@ const USER_ROLES = [
 function roleLabel(v) { const r = USER_ROLES.find(x => x.v === v); return r ? r.label : (v || "—"); }
 async function callUsers(body) {
   try {
-    const { data, error } = await sb.functions.invoke("admin-users", { body });
+    const { data, error } = await sb.functions.invoke("bright-responder", { body });
     if (error) {
       let msg = error.message || "Request failed.";
       try { const c = await error.context.json(); if (c && c.error) msg = c.error; } catch (e) {}
