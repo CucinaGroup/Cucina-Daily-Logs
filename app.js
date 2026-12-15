@@ -1161,11 +1161,10 @@ async function renderOrderHistory(view) {
 // Each url can be an external link (Google Drive, Dropbox, your website) or a
 // file you add to the repo (e.g. "templates/flappys-leave-form.pdf").
 const LEAVE_TEMPLATES = [
- { label: "Leave Form — Flappy's Fried Chicken", url: "https://www.dropbox.com/scl/fi/20ufbv1s7100j4vhojdoh/LEAVE-FORM_TEMPLATE_FLAPPYS.pdf?rlkey=sqtphm4hl0u3to1pzwvc2f3i8&st=tmir5o2y&dl=0" },
-  { label: "Leave Form — Burger Point",           url: "https://www.dropbox.com/scl/fi/enp373sw7anbvijzs11ue/LEAVE-FORM_TEMPLATE_BURGER-POINT.pdf?rlkey=un8vvem3bvcsykxvlv10rmvqr&st=qkwphaqu&dl=0" },
-  { label: "Leave Form — Sir Manong",             url: "https://www.dropbox.com/scl/fi/yzup34u9tb6cuh37bmkag/LEAVE-FORM_TEMPLATE_SM.pdf?rlkey=v8gk61vh5td2ck4zdz16h3yvf&st=ji17y3wv&dl=0" },
-  { label: "Leave Form — Masa",                   url: "https://www.dropbox.com/scl/fi/414wa2id25vyjfw92ze0s/MASA-LEAVE-REQUEST-FORM.pdf?rlkey=tf8e48ln0l6f7h5yr4b9cxbfj&st=0k6uhhcj&dl=0" }
- 
+  { label: "Company 1 — Flappy's Fried Chicken", url: "REPLACE_WITH_LINK" },
+  { label: "Company 2 — Burger Point",           url: "REPLACE_WITH_LINK" },
+  { label: "Company 3 — Sir Manong",             url: "REPLACE_WITH_LINK" },
+  { label: "Company 4 — Masa",                   url: "REPLACE_WITH_LINK" }
 ];
 
 async function renderLeave(view) {
@@ -1689,8 +1688,8 @@ const CASH_NUM = new Set(["cash_on_hand","actual_cash_lightspeed","manual_tyro",
 
 async function renderCashSales(view) {
   view.innerHTML = "";
-  if (IS_ADMIN || IS_FINANCE || IS_VIEWER) return renderCashAdmin(view);
-  return renderCashManager(view);
+  // All logins use the all-sites cash view (site picker across every site).
+  return renderCashAdmin(view);
 }
 
 /* ---------- Manager view: on-hand only ---------- */
@@ -1707,7 +1706,7 @@ async function renderCashManager(view) {
   const bankI = el("input", { type: "number", step: "0.01" });
   const tabI = el("input", { type: "number", step: "0.01" });
   grid.append(fieldWrap("Date", dateI), fieldWrap("Recorded by", recordedBy), fieldWrap("Till Closed By", tillBy),
-    fieldWrap("Cash Sales (On Hand) ($)", cashI), fieldWrap("Bank Transfer ($)", bankI), fieldWrap("Tab Square ($)", tabI));
+    fieldWrap("Total Cash Sales ($)", cashI), fieldWrap("Bank Transfer ($)", bankI), fieldWrap("Tab Square ($)", tabI));
   b.append(grid);
   const msg = el("span", { className: "msg" });
   const save = el("button", { className: "btn", textContent: "Save entry" });
@@ -1748,7 +1747,7 @@ async function loadCashManager(card) {
   const rows = data || [];
   if (!rows.length) { tw.innerHTML = "<div class='empty'>No entries yet.</div>"; return; }
   const table = el("table");
-  table.append(el("thead", {}, el("tr", {}, ["Date","Recorded by","Till Closed By","Cash (On Hand) ($)","Bank Transfer ($)","Tab Square ($)","Actual (Lightspeed) ($)","Difference cash ($)","Difference (Lightspeed) ($)","Status"].map(h => el("th", { textContent: h })))));
+  table.append(el("thead", {}, el("tr", {}, ["Date","Recorded by","Till Closed By","Total Cash Sales ($)","Bank Transfer ($)","Tab Square ($)","Actual (Lightspeed) ($)","Difference cash ($)","Difference (Lightspeed) ($)","Status"].map(h => el("th", { textContent: h })))));
   const tb = el("tbody");
   rows.forEach(r => {
     tb.append(el("tr", {}, [
@@ -1774,7 +1773,7 @@ const CASH_FIELDS = [
   { k: "closed_by", label: "Recorded by", type: "employee" },
   { k: "till_closed_by", label: "Till Closed By", type: "employee" },
   { k: "remarks", label: "Remarks", type: "text" },
-  { k: "cash_on_hand", label: "Cash Sales (On Hand) ($)", type: "number" },
+  { k: "cash_on_hand", label: "Total Cash Sales ($)", type: "number" },
   { k: "actual_cash_lightspeed", label: "Actual Cash (Lightspeed) ($)", type: "number" },
   { k: "manual_tyro", label: "Manual Tyro ($)", type: "number" },
   { k: "manual_tyro_reason", label: "Manual Tyro reason", type: "text" },
@@ -1880,7 +1879,7 @@ async function loadCashAdmin(card, flt = {}) {
   if (error) { tw.innerHTML = `<div class='empty'>${error.message}</div>`; return; }
   CASH_ROWS = data || [];
   if (!CASH_ROWS.length) { tw.innerHTML = "<div class='empty'>No entries yet.</div>"; return; }
-  const cols = ["Date","Site","Recorded by","Till Closed By","Remarks","Cash (On Hand) ($)","Actual (Lightspeed) ($)","Difference cash ($)","Difference (Lightspeed) ($)","Status","Manual Tyro ($)","Manual Tyro reason","Tab Square ($)","Bank Transfer ($)","Expenses ($)","Item","Amount ($)","Action"];
+  const cols = ["Date","Site","Recorded by","Till Closed By","Remarks","Total Cash Sales ($)","Actual (Lightspeed) ($)","Difference cash ($)","Difference (Lightspeed) ($)","Status","Manual Tyro ($)","Manual Tyro reason","Tab Square ($)","Bank Transfer ($)","Expenses ($)","Item","Amount ($)","Action"];
   const table = el("table");
   table.append(el("thead", {}, el("tr", {}, cols.map(c => el("th", { textContent: c })))));
   const tb = el("tbody");
@@ -1918,7 +1917,7 @@ async function loadCashAdmin(card, flt = {}) {
 
 function cashCSV() {
   if (!CASH_ROWS.length) return;
-  const head = ["Date","Site","Recorded by","Till Closed By","Remarks","Cash (On Hand) ($)","Actual (Lightspeed) ($)","Difference cash ($)","Difference (Lightspeed) ($)","Status","Manual Tyro ($)","Manual Tyro reason","Tab Square ($)","Bank Transfer ($)","Expenses ($)","Item","Amount ($)"];
+  const head = ["Date","Site","Recorded by","Till Closed By","Remarks","Total Cash Sales ($)","Actual (Lightspeed) ($)","Difference cash ($)","Difference (Lightspeed) ($)","Status","Manual Tyro ($)","Manual Tyro reason","Tab Square ($)","Bank Transfer ($)","Expenses ($)","Item","Amount ($)"];
   const rows = CASH_ROWS.map(r => [
     r.entry_date || "", allSiteName(r.site_id), r.closed_by || "", r.till_closed_by || "", r.remarks || "",
     r.cash_on_hand ?? "", r.actual_cash_lightspeed ?? "", cashDiffCash(r) ?? "", cashDiffLS(r) ?? "", cashStatus(r) ?? "",
@@ -3322,6 +3321,7 @@ const CLOSING_FIELDS = [
   ["manual_tyro", "Manual Tyro"]
 ];
 const OC_RETAIN_MS = 168 * 3600 * 1000;   // attachments removed after 168 hours (7 days)
+const OC_EDIT_MS = 2 * 3600 * 1000;       // report editable for 2 hours after submitting, then locked
 
 async function renderOpenClose(view) {
   view.innerHTML = "";
@@ -3447,15 +3447,46 @@ async function renderOpenClose(view) {
       HIST = data || []; hb.innerHTML = "";
       if (!HIST.length) { hb.append(el("div", { className: "sub", textContent: site_id ? "No reports yet." : "Select a site and press Load." })); return; }
       HIST.forEach(r => {
-        hb.append(el("div", { style: "font-weight:600;margin:12px 0 4px", textContent: (r.entry_date || (r.created_at || "").slice(0, 10)) + " · " + allSiteName(r.site_id) + (r.recorded_by ? " · " + r.recorded_by : "") }));
+        const block = el("div", { style: "margin-bottom:6px" }); hb.append(block);
+        const editable = canSubmit && (Date.now() - new Date(r.created_at).getTime() < OC_EDIT_MS);
+        const head = el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-weight:600;margin:12px 0 4px" });
+        head.append(el("span", { textContent: (r.entry_date || (r.created_at || "").slice(0, 10)) + " · " + allSiteName(r.site_id) + (r.recorded_by ? " · " + r.recorded_by : "") }));
+        if (editable) head.append(el("button", { className: "btn ghost small", textContent: "Edit", onclick: () => { block.innerHTML = ""; block.append(editForm(r, block)); } }));
+        else if (canSubmit) head.append(el("span", { className: "sub", textContent: "Locked (over 2 hours)" }));
+        block.append(head);
         const t = el("table", { style: "font-size:13px" }); const tb = el("tbody");
         if (isOpen) OPENING_ITEMS.forEach(([k, label]) => tb.append(el("tr", {}, [el("td", { textContent: label }), el("td", {}, el("span", { className: "badge " + (r[k] ? "ok" : "bad"), textContent: r[k] ? "Yes" : "No" }))])));
         else { CLOSING_FIELDS.forEach(([k, label]) => tb.append(el("tr", {}, [el("td", { textContent: label }), el("td", { textContent: (r[k] != null && r[k] !== "") ? r[k] : "—" })]))); tb.append(el("tr", {}, [el("td", { style: "font-weight:700", textContent: "Total dockets" }), el("td", { style: "font-weight:700", textContent: r.total_dockets != null ? r.total_dockets : "—" })])); }
-        t.append(tb); hb.append(el("div", { className: "tablewrap" }, t));
+        t.append(tb); block.append(el("div", { className: "tablewrap" }, t));
         const atts = r.attachments || [];
-        if (atts.length) { const prow = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px" }); atts.forEach(a => { const u = a && a.url ? a.url : a; prow.append(el("a", { href: u, target: "_blank", title: "Click to enlarge" }, el("img", { src: u, style: "width:52px;height:52px;object-fit:cover;border-radius:4px;border:1px solid #ddd" }))); }); hb.append(prow); }
-        else hb.append(el("div", { className: "sub", style: "margin-bottom:4px", textContent: "Photos removed (older than 168 hours)." }));
+        if (atts.length) { const prow = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 4px" }); atts.forEach(a => { const u = a && a.url ? a.url : a; prow.append(el("a", { href: u, target: "_blank", title: "Click to enlarge" }, el("img", { src: u, style: "width:52px;height:52px;object-fit:cover;border-radius:4px;border:1px solid #ddd" }))); }); block.append(prow); }
+        else block.append(el("div", { className: "sub", style: "margin-bottom:4px", textContent: "Photos removed (older than 168 hours)." }));
       });
+    }
+    function editForm(r) {
+      const box = el("div", { className: "card", style: "margin:6px 0" }); const b = el("div", { className: "body" });
+      b.append(el("div", { style: "font-weight:600;margin-bottom:6px", textContent: "Edit " + title.toLowerCase() + " — " + (r.entry_date || (r.created_at || "").slice(0, 10)) }));
+      const ei = {}; let tl = null;
+      if (isOpen) OPENING_ITEMS.forEach(([k, label]) => { const c = el("input", { type: "checkbox" }); c.checked = !!r[k]; ei[k] = c; b.append(el("label", { style: "display:flex;gap:8px;align-items:center;padding:4px 0;font-size:14px" }, [c, el("span", { textContent: label })])); });
+      else {
+        const rec = () => { let tot = 0; DOCKET_KEYS.forEach(k => { const n = parseFloat(ei[k].value); if (!isNaN(n)) tot += n; }); if (tl) tl.textContent = String(tot); };
+        CLOSING_FIELDS.forEach(([k, label]) => { const inp = el("input", { type: "text", value: r[k] != null ? r[k] : "", style: "flex:1;min-width:120px" }); ei[k] = inp; if (DOCKET_KEYS.includes(k)) inp.oninput = rec; b.append(el("div", { style: "display:flex;gap:8px;align-items:center;padding:4px 0;flex-wrap:wrap" }, [el("div", { style: "min-width:140px;font-size:14px", textContent: label }), inp])); });
+        tl = el("strong", { textContent: r.total_dockets != null ? String(r.total_dockets) : "0" });
+        b.append(el("div", { style: "display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid #eee" }, [el("div", { style: "min-width:140px;font-weight:700", textContent: "Total dockets" }), tl]));
+      }
+      const m = el("span", { className: "msg" }); const save = el("button", { className: "btn", textContent: "Save changes" }); const cancel = el("button", { className: "btn ghost", textContent: "Cancel" });
+      cancel.onclick = () => load();
+      save.onclick = async () => {
+        save.disabled = true; m.textContent = "Saving…"; m.className = "msg";
+        const patch = {};
+        if (isOpen) OPENING_ITEMS.forEach(([k]) => patch[k] = !!ei[k].checked);
+        else { CLOSING_FIELDS.forEach(([k]) => patch[k] = ei[k].value.trim() || null); let tot = 0; DOCKET_KEYS.forEach(k => { const n = parseFloat(ei[k].value); if (!isNaN(n)) tot += n; }); patch.total_dockets = tot; }
+        const { error } = await sb.from(table).update(patch).eq("id", r.id);
+        if (error) { save.disabled = false; m.textContent = error.message; m.className = "msg err"; return; }
+        load();
+      };
+      b.append(el("div", { className: "order-total", style: "margin-top:8px" }, [save, cancel, m]));
+      box.append(b); return box;
     }
     function csv() {
       if (!HIST.length) return;
