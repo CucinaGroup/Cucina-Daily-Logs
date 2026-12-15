@@ -342,6 +342,9 @@ async function boot() {
     { header: "Admin", show: IS_ADMIN || IS_FINANCE || IS_VIEWER, items: [
       { id: "catalogue", label: "Catalogue" }
     ]},
+    { header: "Sites", show: IS_ADMIN, items: [
+      { id: "sites", label: "Add / Edit Sites" }
+    ]},
     { header: "User Management", show: IS_ADMIN, items: [
       { id: "users", label: "Users" }
     ]},
