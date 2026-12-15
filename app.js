@@ -348,6 +348,9 @@ async function boot() {
     { header: "User Management", show: IS_ADMIN, items: [
       { id: "users", label: "Users" }
     ]},
+    { header: "Help", show: true, items: [
+      { id: "manual", label: "User Manual" }
+    ]},
     { header: "Finance", show: IS_ADMIN || IS_FINANCE || IS_VIEWER, items: [
       { id: "costing", label: "Food Costing" }
     ]}
@@ -435,6 +438,7 @@ function openTab(id) {
   if (id === "coe_request") return renderCOE(view);
   if (id === "change_request") return renderChange(view);
   if (id === "users") return renderUsers(view);
+  if (id === "manual") return renderManual(view);
   if (id === "cash") return renderCashSales(view);
   if (id === "complaints") return renderComplaints(view);
   if (id === "employees") return renderEmployees(view);
@@ -4040,4 +4044,55 @@ async function renderUsers(view) {
   }
 
   loadUsers();
+}
+
+/* ===================== USER MANUAL ===================== */
+function loadPdfJs() {
+  return new Promise((resolve, reject) => {
+    if (window.pdfjsLib) return resolve(window.pdfjsLib);
+    const s = document.createElement("script");
+    s.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+    s.onload = () => { try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; } catch (e) {} resolve(window.pdfjsLib); };
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+async function renderManual(view) {
+  view.innerHTML = "";
+  // Each role sees only its own manual: site -> site, manager -> manager,
+  // admin & finance (and auditor) -> the full Administrator manual.
+  let file = "manuals/manual-site.pdf", label = "Site User Manual";
+  if (IS_ADMIN || IS_FINANCE || IS_VIEWER) { file = "manuals/manual-master.pdf"; label = "Administrator Manual"; }
+  else if (IS_MANAGER) { file = "manuals/manual-manager.pdf"; label = "Manager Manual"; }
+  const card = el("div", { className: "card" });
+  card.append(el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap" }, [
+    el("h2", { textContent: "User Manual — " + label }),
+    el("a", { className: "sub", href: file, target: "_blank", textContent: "Open in new tab", style: "text-decoration:underline" })
+  ]));
+  const b = el("div", { className: "body" });
+  const scroller = el("div", { style: "max-height:82vh;overflow:auto;-webkit-overflow-scrolling:touch;background:#525659;padding:12px;border-radius:6px" });
+  scroller.append(el("div", { className: "sub", style: "color:#e5e5e5;text-align:center;padding:20px", textContent: "Loading manual…" }));
+  b.append(scroller); card.append(b); view.append(card);
+  try {
+    const pdfjsLib = await loadPdfJs();
+    const pdf = await pdfjsLib.getDocument(file).promise;
+    scroller.innerHTML = "";
+    const avail = Math.max(280, (scroller.clientWidth || 800) - 24);
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n);
+      const base = page.getViewport({ scale: 1 });
+      const scale = Math.min(2, avail / base.width);
+      const vp = page.getViewport({ scale });
+      const canvas = el("canvas");
+      canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
+      canvas.style.cssText = "display:block;margin:0 auto 12px;max-width:100%;box-shadow:0 1px 5px rgba(0,0,0,.45);background:#fff";
+      scroller.append(canvas);
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+    }
+  } catch (e) {
+    scroller.innerHTML = "";
+    const frame = el("iframe", { src: file, style: "width:100%;height:80vh;border:0;background:#fff" });
+    frame.setAttribute("title", label);
+    scroller.style.padding = "0"; scroller.append(frame);
+  }
 }
