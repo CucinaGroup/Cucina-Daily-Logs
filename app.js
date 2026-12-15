@@ -342,6 +342,9 @@ async function boot() {
     { header: "Admin", show: IS_ADMIN || IS_FINANCE || IS_VIEWER, items: [
       { id: "catalogue", label: "Catalogue" }
     ]},
+    { header: "User Management", show: IS_ADMIN, items: [
+      { id: "users", label: "Users" }
+    ]},
     { header: "Finance", show: IS_ADMIN || IS_FINANCE || IS_VIEWER, items: [
       { id: "costing", label: "Food Costing" }
     ]}
@@ -428,6 +431,7 @@ function openTab(id) {
   if (id === "open_close") return renderOpenClose(view);
   if (id === "coe_request") return renderCOE(view);
   if (id === "change_request") return renderChange(view);
+  if (id === "users") return renderUsers(view);
   if (id === "cash") return renderCashSales(view);
   if (id === "complaints") return renderComplaints(view);
   if (id === "employees") return renderEmployees(view);
@@ -3878,4 +3882,150 @@ async function renderChange(view) {
     document.body.append(a); a.click(); a.remove();
   }
   loadList();
+}
+
+/* ===================== USER MANAGEMENT (admin only) ===================== */
+const USER_ROLES = [
+  { v: "site", label: "Site login" },
+  { v: "manager", label: "Manager" },
+  { v: "admin", label: "Admin (head office)" },
+  { v: "finance", label: "Finance" },
+  { v: "viewer", label: "Viewer (read-only)" }
+];
+function roleLabel(v) { const r = USER_ROLES.find(x => x.v === v); return r ? r.label : (v || "—"); }
+async function callUsers(body) {
+  try {
+    const { data, error } = await sb.functions.invoke("admin-users", { body });
+    if (error) {
+      let msg = error.message || "Request failed.";
+      try { const c = await error.context.json(); if (c && c.error) msg = c.error; } catch (e) {}
+      return { error: msg };
+    }
+    return data || {};
+  } catch (e) { return { error: String(e) }; }
+}
+
+async function renderUsers(view) {
+  view.innerHTML = "";
+  if (!IS_ADMIN) { view.append(el("div", { className: "card" }, el("div", { className: "body" }, el("div", { className: "empty", textContent: "Admins only." })))); return; }
+  try { const { data } = await sb.rpc("all_sites"); ALL_SITES = data || []; } catch (e) { ALL_SITES = SITES.slice(); }
+
+  const intro = el("div", { className: "card" });
+  intro.append(el("h2", { textContent: "User Management" }));
+  intro.append(el("div", { className: "body" }, el("p", { style: "margin:0;font-size:14px;line-height:1.6;color:#333", textContent: "Add new logins, set their role and site, and change a login's email or password — all from here. New logins can sign in immediately with the email and password you set." })));
+  view.append(intro);
+
+  function siteSelect(val) {
+    const s = el("select"); s.append(el("option", { value: "", textContent: "— site —" }));
+    ALL_SITES.forEach(x => s.append(el("option", { value: x.id, textContent: `${x.code} · ${x.name}` })));
+    if (val != null) s.value = val;
+    return s;
+  }
+  function roleSelect(val) {
+    const s = el("select"); USER_ROLES.forEach(r => s.append(el("option", { value: r.v, textContent: r.label }))); if (val) s.value = val; return s;
+  }
+
+  // ---- add new login ----
+  const addCard = el("div", { className: "card" }); addCard.append(el("h2", { textContent: "Add a login" }));
+  const ab = el("div", { className: "body" }); const ag = el("div", { className: "formgrid" });
+  const aEmail = el("input", { type: "email", placeholder: "email@example.com" });
+  const aPass = el("input", { type: "text", placeholder: "Password" });
+  const aRole = roleSelect("site");
+  const aSite = siteSelect();
+  const siteWrap = fieldWrap("Site", aSite);
+  const syncSite = () => { siteWrap.style.display = (aRole.value === "site" || aRole.value === "manager") ? "" : "none"; };
+  aRole.onchange = syncSite; syncSite();
+  ag.append(fieldWrap("Email", aEmail), fieldWrap("Password", aPass), fieldWrap("Role", aRole), siteWrap);
+  ab.append(ag);
+  const aMsg = el("span", { className: "msg" }); const aBtn = el("button", { className: "btn", textContent: "Add login" });
+  ab.append(el("div", { className: "actions" }, [aBtn, aMsg]));
+  addCard.append(ab); view.append(addCard);
+  aBtn.onclick = async () => {
+    if (!aEmail.value.trim() || !aPass.value) { aMsg.textContent = "Enter an email and password."; aMsg.className = "msg err"; return; }
+    if ((aRole.value === "site" || aRole.value === "manager") && !aSite.value) { aMsg.textContent = "Choose a site for this login."; aMsg.className = "msg err"; return; }
+    aBtn.disabled = true; aMsg.textContent = "Creating…"; aMsg.className = "msg";
+    const res = await callUsers({ action: "create", email: aEmail.value.trim(), password: aPass.value, role: aRole.value, site_id: aSite.value || null });
+    aBtn.disabled = false;
+    if (res.error) { aMsg.textContent = res.error; aMsg.className = "msg err"; return; }
+    aMsg.textContent = "Added ✓"; aMsg.className = "msg ok"; aEmail.value = ""; aPass.value = "";
+    loadUsers();
+  };
+
+  // ---- existing logins ----
+  const listCard = el("div", { className: "card" });
+  listCard.append(el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap" }, [
+    el("h2", { textContent: "Logins" }),
+    el("button", { className: "btn ghost", textContent: "Refresh", onclick: () => loadUsers() })
+  ]));
+  listCard.append(el("div", { className: "body" }, [el("div", { className: "user-edit" }), el("div", { className: "tablewrap" })]));
+  view.append(listCard);
+
+  async function loadUsers() {
+    const tw = listCard.querySelector(".tablewrap"); tw.innerHTML = "<div class='empty'>Loading…</div>";
+    const res = await callUsers({ action: "list" });
+    if (res.error) { tw.innerHTML = ""; tw.append(el("div", { className: "empty", textContent: res.error + "  —  If the function isn't set up yet, follow the one-time setup steps." })); return; }
+    const users = (res.users || []).sort((a, b) => (a.email || "").localeCompare(b.email || ""));
+    if (!users.length) { tw.innerHTML = "<div class='empty'>No logins found.</div>"; return; }
+    const table = el("table");
+    table.append(el("thead", {}, el("tr", {}, ["Email", "Role", "Site", "Actions"].map(h => el("th", { textContent: h })))));
+    const tb = el("tbody");
+    users.forEach(u => {
+      tb.append(el("tr", {}, [
+        el("td", { textContent: u.email || "" }),
+        el("td", { textContent: roleLabel(u.role) }),
+        el("td", { textContent: u.site_id ? allSiteName(u.site_id) : "" }),
+        el("td", {}, el("button", { className: "btn ghost small", textContent: "Manage", onclick: () => openUser(u) }))
+      ]));
+    });
+    table.append(tb); tw.innerHTML = ""; tw.append(table);
+  }
+
+  function openUser(u) {
+    const host = listCard.querySelector(".user-edit"); host.innerHTML = "";
+    const box = el("div", { className: "card", style: "margin-bottom:10px" }); const b = el("div", { className: "body" });
+    b.append(el("div", { style: "font-weight:600;margin-bottom:8px", textContent: "Manage login — " + (u.email || "") }));
+    const g = el("div", { className: "formgrid" });
+    const eEmail = el("input", { type: "email", value: u.email || "" });
+    const ePass = el("input", { type: "text", placeholder: "Leave blank to keep current" });
+    const eRole = roleSelect(u.role || "site");
+    const eSite = siteSelect(u.site_id || "");
+    const sWrap = fieldWrap("Site", eSite);
+    const sync = () => { sWrap.style.display = (eRole.value === "site" || eRole.value === "manager") ? "" : "none"; };
+    eRole.onchange = sync; sync();
+    g.append(fieldWrap("Email", eEmail), fieldWrap("New password", ePass), fieldWrap("Role", eRole), sWrap);
+    b.append(g);
+    const m = el("span", { className: "msg" });
+    const save = el("button", { className: "btn", textContent: "Save changes" });
+    const del = el("button", { className: "btn ghost", textContent: "Delete login", style: "color:#b91c1c" });
+    const cancel = el("button", { className: "btn ghost", textContent: "Cancel", onclick: () => { host.innerHTML = ""; } });
+    save.onclick = async () => {
+      save.disabled = true; m.textContent = "Saving…"; m.className = "msg";
+      if (eEmail.value.trim() && eEmail.value.trim() !== (u.email || "")) {
+        const r1 = await callUsers({ action: "set_email", user_id: u.id, email: eEmail.value.trim() });
+        if (r1.error) { save.disabled = false; m.textContent = r1.error; m.className = "msg err"; return; }
+      }
+      if (ePass.value) {
+        const r2 = await callUsers({ action: "set_password", user_id: u.id, password: ePass.value });
+        if (r2.error) { save.disabled = false; m.textContent = r2.error; m.className = "msg err"; return; }
+      }
+      if (eRole.value !== u.role || String(eSite.value || "") !== String(u.site_id || "")) {
+        const r3 = await callUsers({ action: "set_role", user_id: u.id, role: eRole.value, site_id: eSite.value || null });
+        if (r3.error) { save.disabled = false; m.textContent = r3.error; m.className = "msg err"; return; }
+      }
+      save.disabled = false; host.innerHTML = ""; loadUsers();
+    };
+    del.onclick = async () => {
+      if (!confirm("Delete the login " + (u.email || "") + "? This cannot be undone.")) return;
+      del.disabled = true; m.textContent = "Deleting…"; m.className = "msg";
+      const r = await callUsers({ action: "delete", user_id: u.id });
+      del.disabled = false;
+      if (r.error) { m.textContent = r.error; m.className = "msg err"; return; }
+      host.innerHTML = ""; loadUsers();
+    };
+    b.append(el("div", { className: "actions" }, [save, cancel, del, m]));
+    box.append(b); host.append(box);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  loadUsers();
 }
