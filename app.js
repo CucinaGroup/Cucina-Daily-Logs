@@ -313,6 +313,8 @@ async function boot() {
       { id: "allergen", label: "Allergen Matrix" },
       { id: "fire", label: "Fire Inspection" }
     ]},
+    { header: "COE Request", show: true, items: [{ id: "coe_request", label: "COE Request" }] },
+    { header: "Change Request", show: true, items: [{ id: "change_request", label: "Change Request" }] },
     { header: null, show: !IS_FINANCE || IS_VIEWER, items: [{ id: "complaints", label: "Complaints / Suggestions Box" }] },
     { header: null, show: true, items: [{ id: "cash", label: "Daily Cash Sales Log" }] },
     { header: "Manager Portal", show: mgr || IS_FINANCE || IS_VIEWER, items: [
@@ -414,6 +416,8 @@ function openTab(id) {
   if (id === "packaging_inventory") return renderInventory(view, "packaging");
   if (id === "ops_checklist") return renderOpsChecklist(view);
   if (id === "open_close") return renderOpenClose(view);
+  if (id === "coe_request") return renderCOE(view);
+  if (id === "change_request") return renderChange(view);
   if (id === "cash") return renderCashSales(view);
   if (id === "complaints") return renderComplaints(view);
   if (id === "employees") return renderEmployees(view);
@@ -3500,4 +3504,284 @@ async function renderOpenClose(view) {
     load();
     return { load };
   }
+}
+
+/* ===================== COE REQUEST ===================== */
+const COE_BRANDS = ["Burger Point", "Masa", "Flappy's Fried Chicken", "Sir Manong"];
+const COE_EMP = ["Casual", "Part-time", "Full Time"];
+const COE_STATUS = ["In Progress", "Completed"];
+const COE_RETAIN_MS = 45 * 24 * 3600 * 1000;   // records removed after 45 days
+
+async function renderCOE(view) {
+  view.innerHTML = "";
+  try { const { data } = await sb.rpc("all_sites"); ALL_SITES = data || []; } catch (e) { ALL_SITES = SITES.slice(); }
+  const canPick = IS_ADMIN || IS_FINANCE || IS_VIEWER;
+  const canSubmit = !IS_FINANCE && !IS_VIEWER;   // any site login may request; finance + viewer view only
+
+  // intro (formal, educational)
+  const intro = el("div", { className: "card" });
+  intro.append(el("h2", { textContent: "Certificate of Employment (COE) Request" }));
+  const ib = el("div", { className: "body" });
+  ib.append(el("p", { style: "margin:0 0 8px;font-size:14px;line-height:1.5;color:#333", textContent: "This tab allows each site to submit the details required to prepare a staff member's Certificate of Employment. Please provide the employee's full name, the brand and position under which they worked, their employment type, and the email address to which the certificate should be sent. Head office reviews each request and marks it Completed once the certificate has been issued and sent to the nominated email." }));
+  ib.append(el("p", { style: "margin:0;font-size:13px;line-height:1.5;color:#b45309", textContent: "Please note: the information entered here may not reflect the final Certificate of Employment. It serves only as a guide to cross-check the employee's details. All data held by head office is the information that will be honoured on the issued certificate. Records in this tab are removed automatically after 45 days." }));
+  intro.append(ib); view.append(intro);
+
+  // context (site)
+  const ctx = el("div", { className: "card" }); const cb = el("div", { className: "body" }); const cg = el("div", { className: "filters" });
+  let siteSel = null;
+  if (canPick) {
+    siteSel = el("select"); siteSel.append(el("option", { value: "", textContent: IS_ADMIN ? "— select site —" : "— all sites —" }));
+    ALL_SITES.forEach(s => siteSel.append(el("option", { value: s.id, textContent: `${s.code} · ${s.name}` })));
+    siteSel.onchange = () => loadList();
+    cg.append(fieldWrap("Site", siteSel), el("button", { className: "btn ghost", textContent: "Load", onclick: () => loadList() }));
+    cb.append(cg);
+  } else {
+    cb.append(el("div", { className: "sub", textContent: MY_SITE ? ("Your site: " + MY_SITE.code + " · " + MY_SITE.name) : "No site is linked to your login." }));
+  }
+  ctx.append(cb); view.append(ctx);
+  function curSite() { return siteSel ? siteSel.value : (MY_SITE && MY_SITE.id); }
+
+  // request form
+  if (canSubmit) {
+    const fc = el("div", { className: "card" }); fc.append(el("h2", { textContent: "New COE request" }));
+    const fb = el("div", { className: "body" }); const grid = el("div", { className: "formgrid" });
+    const nameI = el("input", { type: "text" });
+    const brandI = el("select"); brandI.append(el("option", { value: "", textContent: "— brand —" })); COE_BRANDS.forEach(x => brandI.append(el("option", { value: x, textContent: x })));
+    const posI = el("input", { type: "text" });
+    const empI = el("select"); empI.append(el("option", { value: "", textContent: "— type —" })); COE_EMP.forEach(x => empI.append(el("option", { value: x, textContent: x })));
+    const emailI = el("input", { type: "email" });
+    grid.append(fieldWrap("Employee full name", nameI), fieldWrap("Sites worked (brand)", brandI), fieldWrap("Position while working on that site", posI), fieldWrap("Employment type", empI), fieldWrap("Email where the COE will be sent", emailI));
+    fb.append(grid);
+    const msg = el("span", { className: "msg" }); const save = el("button", { className: "btn", textContent: "Submit request" });
+    fb.append(el("div", { className: "actions" }, [save, msg]));
+    fc.append(fb); view.append(fc);
+    save.onclick = async () => {
+      const site_id = curSite();
+      if (!site_id) { msg.textContent = "Select a site first."; msg.className = "msg err"; return; }
+      if (!nameI.value.trim()) { msg.textContent = "Enter the employee's full name."; msg.className = "msg err"; return; }
+      if (!emailI.value.trim()) { msg.textContent = "Enter the email for the COE."; msg.className = "msg err"; return; }
+      save.disabled = true; msg.textContent = "Submitting…"; msg.className = "msg";
+      const { error } = await sb.from("coe_requests").insert([{
+        site_id: Number(site_id), employee_name: nameI.value.trim(), brand: brandI.value || null,
+        position: posI.value.trim() || null, employment_type: empI.value || null, email: emailI.value.trim(), status: "In Progress", locked: true
+      }]);
+      save.disabled = false;
+      if (error) { msg.textContent = error.message; msg.className = "msg err"; return; }
+      msg.textContent = "Submitted ✓"; msg.className = "msg ok";
+      nameI.value = ""; brandI.value = ""; posI.value = ""; empI.value = ""; emailI.value = "";
+      loadList();
+    };
+  }
+
+  // list
+  const listCard = el("div", { className: "card" });
+  listCard.append(el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap" }, [
+    el("h2", { textContent: "COE requests" }),
+    el("button", { className: "btn dark", textContent: "Export CSV", onclick: () => coeCSV() })
+  ]));
+  listCard.append(el("div", { className: "body" }, [el("div", { className: "coe-edit" }), el("div", { className: "tablewrap" })]));
+  view.append(listCard);
+
+  const canManage = IS_ADMIN || IS_MANAGER;   // manager/head office: unlock + edit anytime
+  let ROWS = [];
+  async function loadList() {
+    const tw = listCard.querySelector(".tablewrap");
+    tw.innerHTML = "<div class='empty'>Loading…</div>";
+    try { await sb.from("coe_requests").delete().lt("created_at", new Date(Date.now() - COE_RETAIN_MS).toISOString()); } catch (e) {}
+    let q = sb.from("coe_requests").select("*").order("created_at", { ascending: false }).limit(500);
+    const site_id = curSite();
+    if (site_id) q = q.eq("site_id", Number(site_id));
+    const { data, error } = await q;
+    if (error) { tw.innerHTML = `<div class='empty'>${error.message}</div>`; return; }
+    ROWS = data || [];
+    if (!ROWS.length) { tw.innerHTML = "<div class='empty'>No COE requests yet.</div>"; return; }
+    const cols = ["Requested", "Site", "Employee full name", "Sites worked (brand)", "Position", "Employment type", "COE email", "Status", "Locked", "Action"];
+    const table = el("table");
+    table.append(el("thead", {}, el("tr", {}, cols.map(c => el("th", { textContent: c })))));
+    const tb = el("tbody");
+    ROWS.forEach(r => {
+      const locked = r.locked !== false;   // default locked
+      let statusCell;
+      if (IS_ADMIN) {
+        const sel = el("select");
+        COE_STATUS.forEach(s => sel.append(el("option", { value: s, textContent: s })));
+        sel.value = r.status || "In Progress";
+        sel.onchange = async () => { sel.disabled = true; await sb.from("coe_requests").update({ status: sel.value }).eq("id", r.id); sel.disabled = false; r.status = sel.value; };
+        statusCell = el("td", {}, sel);
+      } else {
+        statusCell = el("td", {}, el("span", { className: "badge " + (r.status === "Completed" ? "ok" : "pending"), textContent: r.status || "In Progress" }));
+      }
+      const lockCell = el("td", {}, el("span", { className: "badge " + (locked ? "bad" : "ok"), textContent: locked ? "Locked" : "Unlocked" }));
+      // actions: manager/admin can lock/unlock + edit anytime; a site login can edit only when unlocked
+      const actions = [];
+      if (canManage) {
+        actions.push(el("button", { className: "btn ghost small", textContent: locked ? "Unlock" : "Lock", onclick: async (e) => { e.target.disabled = true; await sb.from("coe_requests").update({ locked: !locked }).eq("id", r.id); loadList(); } }));
+        actions.push(el("button", { className: "btn ghost small", textContent: "Edit", onclick: () => openEdit(r) }));
+      } else if (canSubmit) {
+        if (!locked) actions.push(el("button", { className: "btn ghost small", textContent: "Edit", onclick: () => openEdit(r) }));
+        else actions.push(el("span", { className: "sub", textContent: "Locked — ask your manager to unlock" }));
+      }
+      tb.append(el("tr", {}, [
+        el("td", { textContent: (r.created_at || "").slice(0, 10) }),
+        el("td", { textContent: allSiteName(r.site_id) }),
+        el("td", { textContent: r.employee_name || "" }),
+        el("td", { textContent: r.brand || "" }),
+        el("td", { textContent: r.position || "" }),
+        el("td", { textContent: r.employment_type || "" }),
+        el("td", { textContent: r.email || "" }),
+        statusCell, lockCell,
+        el("td", {}, el("div", { style: "display:flex;gap:4px;flex-wrap:wrap" }, actions))
+      ]));
+    });
+    table.append(tb); tw.innerHTML = ""; tw.append(table);
+  }
+  function openEdit(r) {
+    const host = listCard.querySelector(".coe-edit"); host.innerHTML = "";
+    const box = el("div", { className: "card", style: "margin-bottom:10px" }); const b = el("div", { className: "body" });
+    b.append(el("div", { style: "font-weight:600;margin-bottom:6px", textContent: "Edit COE request — " + (r.employee_name || "") }));
+    const grid = el("div", { className: "formgrid" });
+    const nameI = el("input", { type: "text", value: r.employee_name || "" });
+    const brandI = el("select"); brandI.append(el("option", { value: "", textContent: "— brand —" })); COE_BRANDS.forEach(x => brandI.append(el("option", { value: x, textContent: x }))); brandI.value = r.brand || "";
+    const posI = el("input", { type: "text", value: r.position || "" });
+    const empI = el("select"); empI.append(el("option", { value: "", textContent: "— type —" })); COE_EMP.forEach(x => empI.append(el("option", { value: x, textContent: x }))); empI.value = r.employment_type || "";
+    const emailI = el("input", { type: "email", value: r.email || "" });
+    grid.append(fieldWrap("Employee full name", nameI), fieldWrap("Sites worked (brand)", brandI), fieldWrap("Position while working on that site", posI), fieldWrap("Employment type", empI), fieldWrap("Email where the COE will be sent", emailI));
+    b.append(grid);
+    const m = el("span", { className: "msg" }); const save = el("button", { className: "btn", textContent: "Save changes" }); const cancel = el("button", { className: "btn ghost", textContent: "Cancel", onclick: () => { host.innerHTML = ""; } });
+    save.onclick = async () => {
+      if (!nameI.value.trim()) { m.textContent = "Employee full name is required."; m.className = "msg err"; return; }
+      save.disabled = true; m.textContent = "Saving…"; m.className = "msg";
+      const { error } = await sb.from("coe_requests").update({ employee_name: nameI.value.trim(), brand: brandI.value || null, position: posI.value.trim() || null, employment_type: empI.value || null, email: emailI.value.trim() || null }).eq("id", r.id);
+      save.disabled = false;
+      if (error) { m.textContent = error.message; m.className = "msg err"; return; }
+      host.innerHTML = ""; loadList();
+    };
+    b.append(el("div", { className: "actions" }, [save, cancel, m]));
+    box.append(b); host.append(box);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  function coeCSV() {
+    if (!ROWS.length) return;
+    const head = ["Requested", "Site", "Employee full name", "Sites worked (brand)", "Position", "Employment type", "COE email", "Status"];
+    const rows = ROWS.map(r => [(r.created_at || "").slice(0, 10), allSiteName(r.site_id), r.employee_name || "", r.brand || "", r.position || "", r.employment_type || "", r.email || "", r.status || "In Progress"]);
+    const csv = [head, ...rows].map(a => a.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+    const a = el("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: "coe_requests_" + new Date().toISOString().slice(0, 10) + ".csv" });
+    document.body.append(a); a.click(); a.remove();
+  }
+  loadList();
+}
+
+/* ===================== CHANGE REQUEST (coins / notes) ===================== */
+const CHG_DENOMS = ["5¢", "10¢", "20¢", "50¢", "$1", "$2", "$5", "$10", "$20", "$50", "$100"];
+const CHG_RETAIN_MS = 15 * 24 * 3600 * 1000;   // records removed after 15 days
+
+async function renderChange(view) {
+  view.innerHTML = "";
+  try { const { data } = await sb.rpc("all_sites"); ALL_SITES = data || []; } catch (e) { ALL_SITES = SITES.slice(); }
+  const canPick = IS_ADMIN || IS_FINANCE || IS_VIEWER;
+  const canAct = !IS_FINANCE && !IS_VIEWER;   // sites / managers / admin request and complete; finance + viewer view only
+  const whoAmI = MY_SITE ? (MY_SITE.code + " · " + MY_SITE.name) : (IS_ADMIN ? "Head office" : "");
+
+  const intro = el("div", { className: "card" });
+  intro.append(el("h2", { textContent: "Change Request (coins / notes)" }));
+  intro.append(el("div", { className: "body" }, el("p", { style: "margin:0;font-size:14px;line-height:1.5;color:#333", textContent: "Each site can request change to be brought in — tick the denominations needed (coins or notes) and add a note if useful. Every site can see all requests here, so once a request has been fulfilled, tick it Completed to let other sites know and avoid double-ups. Requests are removed automatically after 15 days." })));
+  view.append(intro);
+
+  // request form
+  if (canAct) {
+    const fc = el("div", { className: "card" }); fc.append(el("h2", { textContent: "New change request" }));
+    const fb = el("div", { className: "body" });
+    let siteSel = null;
+    if (canPick) {
+      siteSel = el("select"); siteSel.append(el("option", { value: "", textContent: "— select site —" }));
+      ALL_SITES.forEach(s => siteSel.append(el("option", { value: s.id, textContent: `${s.code} · ${s.name}` })));
+      fb.append(el("div", { className: "filters" }, fieldWrap("Site needing change", siteSel)));
+    } else {
+      fb.append(el("div", { className: "sub", style: "margin-bottom:8px", textContent: MY_SITE ? ("Site: " + MY_SITE.code + " · " + MY_SITE.name) : "No site is linked to your login." }));
+    }
+    fb.append(el("div", { style: "font-weight:700;margin:6px 0", textContent: "Denominations needed" }));
+    const denomBoxes = {};
+    const drow = el("div", { style: "display:flex;gap:14px;flex-wrap:wrap" });
+    CHG_DENOMS.forEach(d => { const c = el("input", { type: "checkbox" }); denomBoxes[d] = c; drow.append(el("label", { style: "display:flex;gap:4px;align-items:center;font-size:14px" }, [c, el("span", { textContent: d })])); });
+    fb.append(drow);
+    const noteI = el("input", { type: "text", placeholder: "Note (e.g. $50 worth of $2 coins)", style: "margin-top:10px;width:100%;max-width:420px" });
+    fb.append(el("div", {}, noteI));
+    const msg = el("span", { className: "msg" }); const save = el("button", { className: "btn", textContent: "Submit request" });
+    fb.append(el("div", { className: "actions", style: "margin-top:10px" }, [save, msg]));
+    fc.append(fb); view.append(fc);
+    save.onclick = async () => {
+      const site_id = siteSel ? siteSel.value : (MY_SITE && MY_SITE.id);
+      if (!site_id) { msg.textContent = "Select a site first."; msg.className = "msg err"; return; }
+      const denoms = CHG_DENOMS.filter(d => denomBoxes[d].checked);
+      if (!denoms.length && !noteI.value.trim()) { msg.textContent = "Tick at least one denomination (or add a note)."; msg.className = "msg err"; return; }
+      save.disabled = true; msg.textContent = "Submitting…"; msg.className = "msg";
+      const { error } = await sb.from("change_requests").insert([{ site_id: Number(site_id), denoms, note: noteI.value.trim() || null, completed: false }]);
+      save.disabled = false;
+      if (error) { msg.textContent = error.message; msg.className = "msg err"; return; }
+      msg.textContent = "Submitted ✓"; msg.className = "msg ok";
+      CHG_DENOMS.forEach(d => denomBoxes[d].checked = false); noteI.value = "";
+      loadList();
+    };
+  }
+
+  // shared board
+  const listCard = el("div", { className: "card" });
+  listCard.append(el("div", { style: "display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap" }, [
+    el("h2", { textContent: "All change requests" }),
+    el("button", { className: "btn dark", textContent: "Export CSV", onclick: () => chgCSV() })
+  ]));
+  listCard.append(el("div", { className: "body" }, el("div", { className: "tablewrap" })));
+  view.append(listCard);
+
+  let ROWS = [];
+  async function loadList() {
+    const tw = listCard.querySelector(".tablewrap");
+    tw.innerHTML = "<div class='empty'>Loading…</div>";
+    try { await sb.from("change_requests").delete().lt("created_at", new Date(Date.now() - CHG_RETAIN_MS).toISOString()); } catch (e) {}
+    const { data, error } = await sb.from("change_requests").select("*").order("completed", { ascending: true }).order("created_at", { ascending: false }).limit(500);
+    if (error) { tw.innerHTML = `<div class='empty'>${error.message}</div>`; return; }
+    ROWS = data || [];
+    if (!ROWS.length) { tw.innerHTML = "<div class='empty'>No change requests yet.</div>"; return; }
+    const cols = ["Requested", "Site", "Denominations", "Note", "Completed", "Completed by"];
+    const table = el("table");
+    table.append(el("thead", {}, el("tr", {}, cols.map(c => el("th", { textContent: c })))));
+    const tb = el("tbody");
+    ROWS.forEach(r => {
+      const doneBadge = el("td");
+      if (canAct) {
+        const c = el("input", { type: "checkbox" }); c.checked = !!r.completed;
+        c.onchange = async () => {
+          c.disabled = true;
+          const patch = c.checked ? { completed: true, completed_by: whoAmI, completed_at: new Date().toISOString() } : { completed: false, completed_by: null, completed_at: null };
+          const { error } = await sb.from("change_requests").update(patch).eq("id", r.id);
+          c.disabled = false;
+          if (error) { c.checked = !c.checked; return; }
+          loadList();
+        };
+        doneBadge.append(c);
+      } else {
+        doneBadge.append(el("span", { className: "badge " + (r.completed ? "ok" : "pending"), textContent: r.completed ? "Done" : "Pending" }));
+      }
+      const tr = el("tr", {}, [
+        el("td", { textContent: (r.created_at || "").slice(0, 10) }),
+        el("td", { textContent: allSiteName(r.site_id) }),
+        el("td", { textContent: (r.denoms || []).join(", ") }),
+        el("td", { textContent: r.note || "" }),
+        doneBadge,
+        el("td", { textContent: r.completed ? ((r.completed_by || "") + (r.completed_at ? " · " + fmtWhen(r.completed_at) : "")) : "" })
+      ]);
+      if (r.completed) tr.style.opacity = "0.6";
+      tb.append(tr);
+    });
+    table.append(tb); tw.innerHTML = ""; tw.append(table);
+  }
+  function chgCSV() {
+    if (!ROWS.length) return;
+    const head = ["Requested", "Site", "Denominations", "Note", "Completed", "Completed by", "Completed at"];
+    const rows = ROWS.map(r => [(r.created_at || "").slice(0, 10), allSiteName(r.site_id), (r.denoms || []).join(" "), r.note || "", r.completed ? "Yes" : "No", r.completed_by || "", r.completed_at ? fmtWhen(r.completed_at) : ""]);
+    const csv = [head, ...rows].map(a => a.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+    const a = el("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: "change_requests_" + new Date().toISOString().slice(0, 10) + ".csv" });
+    document.body.append(a); a.click(); a.remove();
+  }
+  loadList();
 }
